@@ -6,7 +6,7 @@
 SSD1306Wire display(0x3c, SDA_PIN, SCL_PIN); //inits I2C address & pins for OLED
 
 #if USE_NEW_OLED_MENU
-// (after v111e) his decision: the OLED menu only exists when a screen answers on the I2C bus at start-up. Its 64 menu
+// (after v111e) the OLED menu only exists when a screen answers on the I2C bus at start-up. Its 64 menu
 // items (~6 KB) and the screen buffer (1 KB) were taken from every board, with or without a screen.
 OLEDMenuManager *oledMenuPtr = nullptr;
 bool oledPresent = false;

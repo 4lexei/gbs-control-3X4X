@@ -3,7 +3,7 @@
 
 #include <Arduino.h>
 
-// (after v111b) his request of 2026-11-18: numbers he can type in the web instead of waiting for a build.
+// (after v111b) 2026-11-18: numbers that can be typed in the web instead of waiting for a build.
 //  - the exact output rate (output mode 3, "exacta"), in ten-thousandths of a hertz, saved
 //  - the ADC clock (PLLAD_MD), live, Developer only, not saved
 //  - the Si5351 output clock, live, Developer only, not saved

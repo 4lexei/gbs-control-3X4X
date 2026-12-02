@@ -1,6 +1,6 @@
 #include "GBSVideoProcessing.h"
-#include <LittleFS.h>              // (after v111h) the gain he saved per console
-#include "../video/ColorPresets.h" // (after v111h) COLOR_PRESET_SLOTS: one slot per console, same as his colour profiles
+#include <LittleFS.h>              // (after v111h) the gain saved per console
+#include "../video/ColorPresets.h" // (after v111h) COLOR_PRESET_SLOTS: one slot per console, same as the colour profiles
 #include "../video/Integer1080.h" // (after v111f) settingsProfile()
 #include "../core/Globals.h"
 #include "../web/SerialMirror.h"
@@ -9,9 +9,9 @@
 #include "../utils/DebugHelpers.h"
 #include "tv5725.h"
 
-// (after v111h) his decision of 2026-11-21: no table of my measurements and no option to switch it on. The gain that HIS
-// board found on HIS cable is what gets kept. He presses "guardar esta ganancia": the value is written for that console
-// and locked, so Auto Gain stops touching it until he presses "olvidar". One byte per console profile slot, in
+// (after v111h) 2026-11-21: no table of my measurements and no option to switch it on. The gain that THE
+// board found on THE cable is what gets kept. "guardar esta ganancia" writes the value is written for that console
+// and locked, so Auto Gain stops touching it until "olvidar" is pressed. One byte per console profile slot, in
 // /autogainv1.txt, two hex digits each; 0 = nothing saved for that console.
 static uint8_t agSaved[COLOR_PRESET_SLOTS];
 static bool agLoaded = false;
@@ -55,7 +55,7 @@ static void autoGainStoreSave()
 {
     File f = LittleFS.open("/autogainv1.txt", "w");
     if (!f) {
-        SerialM.println(F("[3x4x-v123l] saved gain: could not open the file"));
+        SerialM.println(F("[3x4x-v141] saved gain: could not open the file"));
         return;
     }
     for (uint8_t s = 0; s < COLOR_PRESET_SLOTS; s++) {
@@ -89,12 +89,12 @@ void autoGainSaveCurrent()
         autoGainStoreLoad();
     const uint8_t g = GBS::ADC_GGCTRL::read();
     if (g == 0) {
-        SerialM.println(F("[3x4x-v123l] saved gain: nothing to save yet"));
+        SerialM.println(F("[3x4x-v141] saved gain: nothing to save yet"));
         return;
     }
     agSaved[agSlot()] = g;
     autoGainStoreSave();
-    SM_PRINTF("[3x4x-v123l] gain saved for this console: 0x%02x (locked; Auto Gain will not move it)\n", (unsigned)g);
+    SM_PRINTF("[3x4x-v141] gain saved for this console: 0x%02x (locked; Auto Gain will not move it)\n", (unsigned)g);
 }
 
 // "olvidar la ganancia": the console goes back to learning it on its own
@@ -104,11 +104,11 @@ void autoGainForget()
         autoGainStoreLoad();
     agSaved[agSlot()] = 0;
     autoGainStoreSave();
-    SerialM.println(F("[3x4x-v123l] saved gain forgotten: Auto Gain works it out again from 0x48"));
+    SerialM.println(F("[3x4x-v141] saved gain forgotten: Auto Gain works it out again from 0x48"));
 }
 
 // puts the saved gain back. Called after a preset load and once the console is known, whether Auto Gain is on or off:
-// a saved gain is a gain he chose, not a starting point.
+// a saved gain is a chosen gain, not a starting point.
 void autoGainApplySaved()
 {
     typedef TV5725<GBS_ADDR> GBS;
@@ -116,7 +116,7 @@ void autoGainApplySaved()
     if (!g || GBS::ADC_GGCTRL::read() == g)
         return;
     setAdcGain(g);
-    SM_PRINTF("[3x4x-v123l] saved gain for this console: 0x%02x\n", (unsigned)g);
+    SM_PRINTF("[3x4x-v141] saved gain for this console: 0x%02x\n", (unsigned)g);
 }
 
 void setAdcGain(uint8_t gain) {
@@ -267,7 +267,7 @@ void runAutoGain()
     static unsigned long lastTimeAutoGain = millis();
     uint8_t limit_found = 0, greenValue = 0;
     uint8_t loopCeiling = 0;
-    if (autoGainLocked()) // (after v111h) he saved a gain for this console: hands off until he forgets it
+    if (autoGainLocked()) // (after v111h) a gain is saved for this console: hands off until it is forgotten
         return;
     uint8_t status00reg = GBS::STATUS_00::read(); // confirm no mode changes happened
 

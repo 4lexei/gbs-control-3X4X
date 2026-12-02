@@ -9,7 +9,7 @@ void advancePhase();
 void movePhaseThroughRange();
 void setAndLatchPhaseSP();
 void setAndLatchPhaseADC();
-// [patch image-tuning] -1 = automatic, 0..31 = fixed ADC sampling phase chosen by the user
+// [patch image-tuning] -1 = automatic, 0..31 = fixed ADC sampling phase chosen
 extern int8_t manualPhaseADC;
 void nudgeMD();
 void updateSpDynamic(boolean withCurrentVideoModeCheck);

@@ -47,7 +47,7 @@ void setAndLatchPhaseADC()
     if (manualPhaseADC >= 0) {
         rto->phaseADC = (uint8_t)manualPhaseADC & 0x1f;
     } else if (activeConsoleProfile() == 3 && rto->integer1080Active && uopt->integer1080 == 3) {
-        // (after v111g) his finding of 2026-11-18: the PC Engine through the ODV shook ~1 px sideways in 1080p x4 (not
+        // (after v111g)  of 2026-11-18: the PC Engine through the ODV shook ~1 px sideways in 1080p x4 (not
         // visible in 720p, where a game pixel is fewer columns), in both widths; at ADC phase 16 it stood still. Its
         // saved sync state brings phase 15 (good in 720p). So in 1080p x4 this console samples at 16, unless a phase was
         // set by hand.
@@ -165,7 +165,7 @@ void updateSpDynamic(boolean withCurrentVideoModeCheck)
                     if (ignoreLength >= 0x1A && ignoreLength <= 0x42) {
                         ignoreLength = 0x1A; // at the low end should stick to 0x1A
                     }
-                    // v70: with a saved sync state in force this is left alone. Measured on his PC Engine through the ODV:
+                    // v70: with a saved sync state in force this is left alone. Measured on the PC Engine through the ODV:
                     // the state needs a pulse ignore of 51, this kept writing 84 / 99 / 104 (it only ever raises it) and
                     // cleared the coast flag with it, so every recovery round destroyed the one state that locks - and
                     // then ran again because it had not locked. With no state saved nothing changes.

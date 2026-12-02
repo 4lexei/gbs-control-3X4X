@@ -25,7 +25,7 @@ struct userOptions
     uint8_t consoleProfile;   // v43: 0 = auto (by field rate), 1 = Mega Drive, 2 = SNES / NES (saved)
     uint8_t integer1080Narrow; // [patch 256-same-width] x4 + 256 px: ADC clock lowered to 80% so a 256 px pixel is as wide as a 320 px one (not saved)
     // [patch 720p-x3] 0 = stock 720p preset, 1 = integer 720p x3 (NTSC, lowered ADC clock). Saved since v40 (#27)
-    // v47: 1 = 720p x3 (his presets: 4 columns for 256 px, 3 lines per line), 2 = 720p x5 (5 columns, 5 lines per line, crops to 144 lines)
+    // v47: 1 = 720p x3 (the presets: 4 columns for 256 px, 3 lines per line), 2 = 720p x5 (5 columns, 5 lines per line, crops to 144 lines)
     uint8_t integer720;
     uint8_t autoRetrySync; // v66: 0 = off, 1 = keep re-arming the auto-lock by itself every few seconds (hands-free attempts). Not saved
     uint8_t autoLockSync; // v64: 0 = off, 1..4 = pause the sync watcher by itself after 2 / 10 / 30 / 62 stable reads. Saved (#31)
@@ -44,19 +44,19 @@ struct userOptions
     // Saved (#34)
     uint8_t sizeStep;
     // v88: the SDRAM clock and phase PER MODE. x5MemClock and memPhase above are a single byte each, which could only ever
-    // remember one setting: the user runs 720p x5 at 185 MHz and PAL 1080p x4 at 162, and whichever he set last erased the
+    // remember one setting: 720p x5 runs at 185 MHz and PAL 1080p x4 at 162, and whichever was set last erased the
     // other. Worse, they were only ever re-written inside integer720ReapplyTick() under "integer720 == 2", so in 1080p
-    // nothing was re-applied at all and every preset load brought back the garbage and the shift he had tuned away.
+    // nothing was re-applied at all and every preset load brought back the garbage and the shift tuned away.
     // One slot per preset and mode: index = (PAL ? 8 : 0) + (1080p ? 4 : 0) + (x3 0, x5 1, x4 2, 16:9 3), the same numbering
     // the integer720 / integer1080 options already use. 0 = use the default for that mode. Saved (#35..#50 clock, #51..#66 phase)
     // v103: EXPERIMENT, off by default. Raises the ADC sampling of the PAL 720p x5 mode so the scaler has more input
     // samples to stretch from, which is the one thing the 1280x1024 preset (PLLAD_MD 3506 against 1458) does differently
-    // where the user saw no glitches. 0 = stock, everything exactly as before; 1 = the raised clock. One toggle undoes it.
+    // where no glitches were seen. 0 = stock, everything exactly as before; 1 = the raised clock. One toggle undoes it.
     uint8_t x5Oversample;
     uint8_t memClockSlot[16]; // v107m: no longer applied (one value for the whole mode was the bug); read once to migrate
     uint8_t memPhaseSlot[16];
-    // v107m: the user's SDRAM clock and phase per mode AND size step. The measured defaults are per step (memDefaultFor), so
-    // a choice stored for the whole mode overrode the measured pair of every other step: the user tuned one step and the
+    // v107m: the stored SDRAM clock and phase per mode AND size step. The measured defaults are per step (memDefaultFor), so
+    // a choice stored for the whole mode overrode the measured pair of every other step: one step was tuned and the
     // others started to glitch. 0 = the step's measured default. Saved (#68..#131 clock, #132..#195 phase)
     uint8_t memClockStep[16][4];
     uint8_t memPhaseStep[16][4];
@@ -68,7 +68,7 @@ struct userOptions
     // v107o: the shape 720p x3 was last used in (0 = 4:3, 1 = 16:9), so its button in the Modo tab opens it the same way
     // again. 16:9 by default, today's normal screen. Saved (#212)
     uint8_t x3Wide;
-    // (after v108h) his request of 2026-11-17: the Mega Drive's 1080p x4 in «4:3», for a 16:9 set switched to 4:3 by its
+    // (after v108h) 2026-11-17: the Mega Drive's 1080p x4 in «4:3», for a 16:9 set switched to 4:3 by its
     // remote (5.33 columns per pixel, the picture 4/3 wider than the 16:9 one, same height). 0 = 16:9, 1 = 4:3. Saved (#213)
     uint8_t integer1080Tv43;
 
@@ -99,7 +99,8 @@ struct userOptions
     // 1 = hold 59.94 Hz (50.00 Hz for 50 Hz sources), 2 = hold 60.00 Hz (50.00 Hz for 50 Hz sources)
     uint8_t outputRateMode;
     uint32_t outputRateExact;
-    uint8_t outputChosen; // (after v111f) 1 once he has picked any output (Rama's, ours or a personal preset): the red notice goes
+    uint8_t hProtectForce; // (after v126) the experimental switch: SP_H_PROTECT always on (sources through a transcoder). Saved as 'h' + 0/1 after #220
+    uint8_t outputChosen; // (after v111f) 1 once any output has been picked (Rama's, ours or a personal preset): the red notice goes
     // [patch image-tuning] 0 = softer, 1 = stock, 2 = sharper, 3 = sharpest
     uint8_t peakLevel;
     // [patch image-tuning] 0 = off, 1 = stock, 2 = stronger, 3 = strongest (colour edge sharpness)
@@ -113,7 +114,7 @@ struct userOptions
 struct runTimeOptions
 {
     uint32_t freqExtClockGen;
-    uint8_t consoleDetected; // v43: 1 = SNES / NES detected from the field rate (0 = anything else); v62: 2 = PC Engine; (after v107w) 3 = Dreamcast
+    uint8_t consoleDetected; // v43: 1 = SNES / NES detected from the field rate (0 = anything else); v62: 2 = PC Engine; (after v107w) 3 = Dreamcast; (after v140i) 4 = GameCube (240p)
     uint8_t consoleIsMd;     // v107p: 1 = the field rate is one of the Mega Drive's (for the per-console picture memory)
     // v79: false from the moment a preset is loaded until the detection routine has run again on a stable signal. While it is
     // false the auto profile still holds the PREVIOUS console's value, so anything keyed on the profile (the colour preset,

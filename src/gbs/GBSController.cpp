@@ -387,7 +387,7 @@ uint16_t integer1080NormalMd(bool pal)
 // [patch 1080p-integer] PAL 1080p (50 Hz) table with a lowered ADC clock. Measured on the stock PAL preset (Mega Drive,
 // 320 px mode): 4.58 columns per pixel (5.73 for 256 px); 4.0 / 5.0 needs PLLAD_MD x0.8734: 2553 -> 2230.
 // v103: EXPERIMENT (uopt->x5Oversample, off by default). The PAL 720p table samples the input at PLLAD_MD 1458; the
-// 1280x1024 table, where the user saw the x5 come up clean, samples at 3506. The one thing that differs there is how much
+// 1280x1024 table, where the x5 came up clean, samples at 3506. The one thing that differs there is how much
 // the ADC gives the scaler to stretch from, and that can be raised without changing the 1280x720 output at all. 2000 is as
 // far as it can go safely: the IF line registers scale with it and IF_HSYNC_RST is 11 bits, so 2600 would overflow it.
 // Switching the experiment off restores this table byte for byte.
@@ -404,7 +404,7 @@ static void writeProgramArray720Pal()
     const uint16_t md = X5_OVERSAMPLE_MD;
     table[338] = md & 0xff;
     table[339] = (table[339] & 0xf0) | ((md >> 8) & 0x0f);
-    SerialM.print(F("[3x4x-v123l] 720p x5 PAL EXPERIMENT: PLLAD_MD raised "));
+    SerialM.print(F("[3x4x-v141] 720p x5 PAL EXPERIMENT: PLLAD_MD raised "));
     SerialM.print(X5_STOCK_MD);
     SerialM.print(F(" -> "));
     SerialM.print(md);
@@ -416,8 +416,8 @@ static void writeProgramArrayInteger1080Pal()
 {
     uint8_t table[432];
     memcpy_P(table, pal_1920x1080, sizeof(table));
-    // (after v110) the Mega Drive's narrow PAL clock is 1759 (1784 took the wifi down, 1750 rippled); SNES / PC Engine 1784
-    const uint16_t md = uopt->integer1080Narrow ? (integerIsSnesProfile() ? 1784 : 1759) : 2230; // v42: narrow = 80% (round 1, estimate; below the verified 1873)
+    // (after v110) the Mega Drive's narrow PAL clock is 1759 (1784 took the wifi down, 1750 rippled); SNES 1784; (after v130h) the PC Engine 1991, the NTSC 80 % clock itself
+    const uint16_t md = uopt->integer1080Narrow ? (integerIsPceProfile() ? 1991 : (integerIsSnesProfile() ? 1784 : 1759)) : 2230; // v42: narrow = 80% (round 1, estimate; below the verified 1873)
     table[338] = md & 0xff;
     table[339] = (table[339] & 0xf0) | ((md >> 8) & 0x0f);
     SerialM.print(F("1080p integer PAL: PLLAD_MD "));
@@ -550,6 +550,10 @@ void applyPresets(uint8_t result)
         }
     }
 
+    // (after v127i) the SNES / NES profile always takes the NTSC presets with a PAL 50 Hz input (all the SNES
+    // work was measured on them); the output clock follows the 50 Hz source. The switch does the same for the other consoles.
+    // (after v127p) no forced NTSC for the SNES / NES any more. The PAL 50 Hz input loads the PAL presets and the
+    // PAL modes carry over the NTSC placements (Integer1080.cpp). Only the switch forces it, for the other consoles.
     if (uopt->PalForce60 == 1) {
         if (uopt->presetPreference != 2) { // != custom. custom saved as pal preset has ntsc customization
             if (result == 2 || result == 4) {
@@ -584,16 +588,20 @@ void applyPresets(uint8_t result)
         return false;
     };
 
-    // (after v107z) OUR MODES ONLY FOR 15 kHz SOURCES (240p / 288p / 480i / 576i). Measured on 2026-11-17 with his
+    // (after v107z) OUR MODES ONLY FOR 15 kHz SOURCES (240p / 288p / 480i / 576i). Measured on 2026-11-17 with the
     // Dreamcast through VGA (a 480p source once Rama's VGA scaling takes it): our 1080p x4 hung the ESP (the web never
     // answered again, at times not even after switching the console off) while Rama's 1920x1080 ran fine. Our tables
     // lower the ADC clock and move the capture line for 15 kHz; at 31 kHz that leaves the sync unusable. Nothing of ours
     // was ever measured at 480p / 576p, so those sources now get Rama's preset for the chosen resolution.
-    const bool ours = (result == 1 || result == 2);
+    // (after v140d) the GameCube profile takes our modes on a 480p / 576p source too (the ODV in its progressive mode): its
+    // vertical stays as in 240p, because Rama's 480p preset already keeps the 240p VScale (683 for 720p), and the horizontal
+    // has the same 858 pixels per line. Only for this profile: every other console keeps Rama's preset at 31 kHz.
+    // (not tried on the board: the Dreamcast through VGA hung the ESP with our 1080p x4 at 31 kHz)
+    const bool ours = (result == 1 || result == 2) || ((result == 3 || result == 4) && settingsProfile() == CONSOLE_PROFILE_GAMECUBE);
     if (result == 1 || result == 3 || result == 8 || result == 9 || result == 14) {
         // NTSC input
         if (!ours && (uopt->integer1080 || uopt->integer720 || uopt->integerLow))
-            SerialM.println(F("[3x4x-v123l] not a 15 kHz source: Rama's preset for this resolution, not ours"));
+            SerialM.println(F("[3x4x-v141] not a 15 kHz source: Rama's preset for this resolution, not ours"));
         if (uopt->presetPreference == 0) {
             writeProgramArrayNew(ntsc_240p, false);
             if (uopt->integerLow == 1 && ours) // v62: 960p x4 (the stock table, only the scaling and the windows change)
@@ -1309,7 +1317,7 @@ void doPostPresetLoadSteps()
     } else {
         GBS::DEC_TEST_ENABLE::write(0); // no need for decimation test to be enabled
     }
-    // (after v111h) a gain he saved for this console goes back, with Auto Gain on or off: it is a gain he chose, not a
+    // (after v111h) the gain saved for this console goes back, with Auto Gain on or off: it is a chosen gain, not a
     // starting point. Outside the branch above on purpose.
     autoGainApplySaved();
 
@@ -1386,11 +1394,11 @@ void doPostPresetLoadSteps()
     }
 
     applyImageTuning(); // [patch image-tuning]
-    // v73: a preset the user saved himself already carries the whole picture in its register dump (saturation, black level,
+    // v73: a preset saved by hand already carries the whole picture in its register dump (saturation, black level,
     // peaking, white balance and, since v72, the ADC black level). Writing the console profile's colour preset over it threw
     // that away, so a slot tuned for one game came back wearing the console's colours. His own slot wins.
     if (rto->isCustomPreset) {
-        SerialM.println(F("[3x4x-v123l] custom preset: its own colours kept, the console colour preset is not applied"));
+        SerialM.println(F("[3x4x-v141] custom preset: its own colours kept, the console colour preset is not applied"));
     } else if (uopt->consoleProfile == 0 && !rto->consoleDetectIsFresh) {
         // v79: auto profile and the detection has not run yet on this source, so it still names whatever was connected
         // before. Applying a colour preset now would write the previous console's picture; the detection routine applies it
@@ -1558,8 +1566,17 @@ void doPostPresetLoadSteps()
         if (settingsProfile() == CONSOLE_PROFILE_DREAMCAST)
             w256 = false; // (after v107z) the Dreamcast's states are all measured from the 320 px placement
         rto->integer1080Centered = w256 ? 2 : 1; // (after v123i) before the placement: its border record
+        // (after v124e) the PC Engine's 320 / 352 px whole-pixel buttons, if that is what this console used last here
+        // (1080p x4 16:9 / 4:3 and 1080p x5 16:9; they run on the normal clock, so the 320 placement)
+        {
+            const uint8_t mid = consoleModePendingMid();
+            if (mid && integerIsPceProfile() && (uopt->integer1080 == 3 || !uopt->integer1080Tv43)) {
+                rto->integer1080Centered = mid;
+                w256 = false;
+            }
+        }
         integer1080Apply(w256 ? 256 : 320);
-        SerialM.print(F("[3x4x-v123l] 1080p x"));
+        SerialM.print(F("[3x4x-v141] 1080p x"));
         SerialM.print(uopt->integer1080 == 4 ? 5 : 4);
         // v88: in PAL the placement comes from uopt->sizeStep, not from this nativeWidth argument, so saying "256 px sources"
         // here described a variable that has nothing to do with what was written. Name the step instead.
@@ -1583,7 +1600,7 @@ void doPostPresetLoadSteps()
     if (rto->integerLowActive && (rto->presetID == 0x01 || rto->presetID == 0x04) && !rto->outModeHdBypass && !rto->isCustomPreset) {
         integerLowLoad();
     }
-    // (after v108b) the Dreamcast through VGA with our 1080p button: Rama's 1920x1080 was loaded (31 kHz), his «4:3» on top
+    // (after v108b) the Dreamcast through VGA with our 1080p button: Rama's 1920x1080 was loaded (31 kHz), its «4:3» on top
     if (dcVgaWanted()) {
         rto->dcVgaActive = true;
         dcVgaLoad();
@@ -1639,8 +1656,8 @@ void doPostPresetLoadSteps()
     if (rto->integer720Active && (rto->presetID == 0x03 || rto->presetID == 0x13) && !rto->isCustomPreset) {
         rto->integer720ReapplyAt = millis() + 700; // v50: write the 720p mode again once the chip has settled
     }
-    // v88: the same deadline for the 1080p modes. It only ever armed for 720p, so the SDRAM clock and phase the user tuned in
-    // 1080p were never written back after a load: the garbage and the shift he had removed by hand came back every time.
+    // v88: the same deadline for the 1080p modes. It only ever armed for 720p, so the SDRAM clock and phase tuned in
+    // 1080p were never written back after a load: the garbage and the shift removed by hand came back every time.
     if (rto->integer1080Active && (rto->presetID == 0x05 || rto->presetID == 0x15) && !rto->isCustomPreset) {
         rto->integer720ReapplyAt = millis() + 700;
     }
@@ -1772,9 +1789,13 @@ void doPostPresetLoadSteps()
     unfreezeVideo();
 
     // v68: the sync state goes in HERE, at the end. In v66 / v67 it was written halfway through the load and the coast and
-    // clamp recalculations further down overwrote it (including the "coast left unfixed" that his PC Engine state needs),
+    // clamp recalculations further down overwrote it (including the "coast left unfixed" that the PC Engine state needs),
     // which is why it had to be written again by hand with load sync.
     syncPresetApply(true); // does nothing when the active console profile has nothing saved
+    // (after v126) THE EXPERIMENTAL SWITCH: H protect stays on, whatever the load and the saved state wrote (the ODV-II:
+    // its false pulses are what kept the PC Engine from locking; with this on, Bonk and the menu locked at once)
+    if (uopt->hProtectForce)
+        GBS::SP_H_PROTECT::write(1);
 
     if (uopt->enableFrameTimeLock) {
         activeFrameTimeLockInitialSteps();

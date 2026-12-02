@@ -166,13 +166,13 @@ static const char *consoleGuess(float sfr)
 {
     if (sfr > 59.905f && sfr < 59.930f) return "Mega Drive NTSC";
     if (sfr > 59.80f && sfr < 59.84f) return "PC Engine";
-    // (after v123d) his report of 2026-11-22: Bonk runs 262-line frames instead of 263, 59.8249 * 263 / 262 = 60.0532
+    // (after v123d) 2026-11-22: Bonk runs 262-line frames instead of 263, 59.8249 * 263 / 262 = 60.0532
     // Hz, and came out undetected. A second PC Engine window; the SNES / NES one starts at 60.08.
     if (sfr > 60.045f && sfr < 60.065f) return "PC Engine";
     if (sfr > 49.60f && sfr < 49.80f) return "Mega Drive PAL";
     if (sfr > 50.12f && sfr < 50.22f) return "Mega Drive NTSC @50Hz";
     if (sfr > 59.35f && sfr < 59.45f) return "Mega Drive PAL @60Hz";
-    // v39, measured by the user: SNES / NES PAL 50.0073 Hz, SNES PAL forced to 60 Hz 59.55 Hz, SNES / NES NTSC ~60.10 Hz
+    // v39, measured: SNES / NES PAL 50.0073 Hz, SNES PAL forced to 60 Hz 59.55 Hz, SNES / NES NTSC ~60.10 Hz
     if (sfr > 49.995f && sfr < 50.02f) return "SNES / NES PAL";
     if (sfr > 59.50f && sfr < 59.60f) return "SNES PAL @60Hz";
     if (sfr > 60.08f && sfr < 60.12f) return "SNES / NES NTSC";
@@ -180,7 +180,7 @@ static const char *consoleGuess(float sfr)
 }
 
 // v37: status bar line for the web UI
-// v90: THREE lines, as the user asked, because one long line of pipes is unreadable at a glance:
+// v90: THREE lines, because one long line of pipes is unreadable at a glance:
 //   1  the rates: in, out, deviation, and the sync flags, which belong with the rates
 //   2  the consoles: the one detected from the field rate, and the profile actually in use
 //   3  the picture: resolution, mode, aspect and size step
@@ -205,6 +205,8 @@ static void sendStatusBar(float sfr, float ofr)
     if (rto->consoleDetectIsFresh) {
         if (rto->consoleDetected == 3)
             guess = !rto->syncTypeCsync ? "Dreamcast VGA" : ((sfr < 49.95f) ? "Dreamcast 288p" : ((sfr < 55.0f) ? "Dreamcast PAL" : (sfr < 59.9f ? "Dreamcast 240p" : "Dreamcast @60Hz")));
+        else if (rto->consoleDetected == 4)
+            guess = "GameCube 240p"; // (after v140i)
         else if (rto->consoleDetected == 0 && !rto->consoleIsMd)
             guess = "";
         // (after v108h) a Mega Drive or SNES kept through an interlaced game (Sonic 2 for two players): its rate reads as
@@ -214,6 +216,11 @@ static void sendStatusBar(float sfr, float ofr)
         else if (rto->consoleDetected == 1 && !rto->consoleIsMd && strncmp(guess, "SNES", 4) != 0)
             guess = "SNES (interlaced)";
     }
+    // (after v140b) with a console chosen by hand (Auto off) the bar names only that profile: what the detection thinks
+    // is not shown, so it cannot contradict the choice (a GameCube in 240p reads like a PC Engine by its field rate)
+    const bool profileByHand = uopt->consoleProfile != 0;
+    if (profileByHand)
+        guess = "";
     char prof[40] = "";
     // v62: PC Engine has a profile of its own (Mega Drive values for now), so the bar names it instead of MD
     { // v107j: always, not only in the whole-pixel modes: the web shows the profile as a choice, and it also picks the colour preset
@@ -258,11 +265,11 @@ static void sendStatusBar(float sfr, float ofr)
     // v88: in the PAL presets the width is the SIZE STEP, not the 256 / 320 pair. The two width buttons and the fill button
     // write uopt->sizeStep and return before rto->integer1080Centered is touched, so this used to show whatever that old
     // variable still held: two dumps of two different steps both came out labelled "256 px". Name the step itself.
-    char width[32] = "";
+    char width[48] = "";
     if (rto->presetID == 0x13 || rto->presetID == 0x15) {
         static const char *stepName[4] = {"square", "CRT", "wide", "fill"};
         // v107f: 720p x3 4:3 and x5 PAL have two sizes only (256 and CRT), so they count to 2
-        // v107q: and the Mega Drive in 720p x4 (256 and 320 only, his decision)
+        // v107q: and the Mega Drive in 720p x4 (256 and 320 only, the decision)
         const bool two = (rto->presetID == 0x13 && rto->integer720Active && (uopt->integer720 == 1 || uopt->integer720 == 2)) ||
                          sizeStepsTwoMd() || md43Able(); // (after v108h) the Mega Drive's 1080p x4 «4:3»: 256 and 320; (after v111f) its 16:9 too (no «ancho»)
         // v107q: and the Mega Drive in PAL 1080p x4 has three (no fill step: its line does not fit stretched to 1920)
@@ -271,6 +278,12 @@ static void sendStatusBar(float sfr, float ofr)
         if (three && st > 2)
             st = 2;
         snprintf(width, sizeof(width), " | step %u/%u %s", (unsigned)(st + 1), two ? 2u : (three ? 3u : 4u), stepName[st]);
+        // (after v130d) the PC Engine's 320 / 352 px buttons in PAL: the step stays in the line (the step buttons read it) and the
+        // button name follows, so the web marks the button and shows its note as in NTSC
+        if (integerIsPceProfile() && (rto->integer1080Centered == 3 || rto->integer1080Centered == 4)) {
+            const size_t n = strlen(width);
+            snprintf(width + n, sizeof(width) - n, " | %s", rto->integer1080Centered == 3 ? "320 px whole" : "352 px whole");
+        }
     }
     // (after v107z) the Dreamcast's own modes: no size steps and no 256 / 320, the signal instead; in 1080p 480i its shape
     const uint8_t dcs = dcSignal();
@@ -283,8 +296,12 @@ static void sendStatusBar(float sfr, float ofr)
             aspect = uopt->integer1080Wide ? " | 4:3" : " | 16:9";
     } else if (anyMode && !(rto->presetID == 0x13 || rto->presetID == 0x15)) {
         const bool wide = rto->integer1080Active ? (uopt->integer1080Wide != 0) : (uopt->integer720 == 4 && uopt->integer720Fill != 0);
-        snprintf(width, sizeof(width), " | %s", wide ? "wide" : (rto->integer1080Centered == 2 ? "256 px" : "320 px"));
+        // (after v124d) 3 / 4: the PC Engine's whole-pixel 320 / 352 px ("320 px" stays the CRT / Mega Drive 320 button)
+        snprintf(width, sizeof(width), " | %s", wide ? "wide" : (rto->integer1080Centered == 2 ? "256 px" : rto->integer1080Centered == 3 ? "320 px whole" : rto->integer1080Centered == 4 ? "352 px whole" : "320 px"));
     }
+    // (after v140f) the GameCube has no width or size-step buttons, so its status line carries no «320 px» / «CRT» / «step n/m»
+    if (settingsProfile() == CONSOLE_PROFILE_GAMECUBE)
+        width[0] = '\0';
 
     // (after v111d) built straight after the 0x1e marker and sent from here: SerialMirror::sendStatus copied it into a
     // second buffer of 820 bytes just to put the marker in front
@@ -295,7 +312,7 @@ static void sendStatusBar(float sfr, float ofr)
         "%s%s%s%s\n"
         "mem %u %u sl %u fh %u\n",
         sfr, ofr, ofr - sfr, tol, wat, stats,
-        guess[0] ? guess : "not yet", prof[0] ? " | " : "", prof,
+        guess[0] ? guess : (profileByHand ? "" : "not yet"), (prof[0] && guess[0]) ? " | " : "", prof,
         mode[0] ? mode : "stock preset", aspect, width,
         scaleHorizontalFine ? " | fine" : "", // v107h: the web's fine-step switch needs to know its real state
         // v107j: a fourth line the web reads and does not show: the SDRAM clock in MHz (0 = feedback clock) and the
@@ -321,7 +338,7 @@ static void sendStatusBar(float sfr, float ofr)
         if (used + 8 < valsRoom)
             snprintf(vals + used, valsRoom - used, " dc=%u", (unsigned)dcs);
     }
-    // (after v111c) his report: the web stopped answering («Handler did not handle the request» = under 10 KB free).
+    // (after v111c) the web stopped answering («Handler did not handle the request» = under 10 KB free).
     // The data line is the long part of the bar (300-500 bytes) and almost always the same, so it goes only when it
     // changed, when the number of open pages changed, or every 15 s; the web keeps the last one it got.
     // (after v111d) compared by a checksum, not a copy
@@ -392,7 +409,7 @@ static bool externalClockGenSyncImpl()
     static float smoothedSfr = 0.0f;
     constexpr float EMA_ALPHA = 0.3f;
     // (after v111f) 2 Hz -> 0.05 Hz: progressive <-> interlaced moves the rate by ~0.11 Hz (59.92 <-> 59.81), and the
-    // blend made the steering walk there in 25 kHz steps from a rate that was already gone (his log of 2026-11-18)
+    // blend made the steering walk there in 25 kHz steps from a rate that was already gone (the log of 2026-11-18)
     if (smoothedSfr < 47.0f || fabsf(sfr - smoothedSfr) > 0.05f) {
         smoothedSfr = sfr; // initialize or re-seed after mode change
     }
@@ -402,7 +419,7 @@ static bool externalClockGenSyncImpl()
     float targetRate = smoothedSfr; // 0: follow the source
     bool fixedRate = false;
     if (uopt->outputRateMode == 3) {
-        // (after v111b) his exact rate, when the source is near it (within 1.5 Hz); otherwise the source is followed, so
+        // (after v111b) the exact rate, when the source is near it (within 1.5 Hz); otherwise the source is followed, so
         // a 50 Hz console never gets a 60 Hz rate meant for another one
         const float exact = uopt->outputRateExact / 10000.0f;
         if (uopt->outputRateExact && fabsf(smoothedSfr - exact) < 1.5f) {
@@ -419,7 +436,7 @@ static bool externalClockGenSyncImpl()
         }
     }
     (void)fixedRate;
-    // (after v108h) his report of 2026-11-17: set to 60.00 Hz, a Mega Drive (59.92) stopped at 59.9772, and 59.94 did
+    // (after v108h) 2026-11-17: set to 60.00 Hz, a Mega Drive (59.92) stopped at 59.9772, and 59.94 did
     // nothing at all, because 0.03 Hz was taken as "on target". The output rate is timed with the CPU clock over three
     // samples with the odd one dropped, so its error is a few thousandths at most: 0.005 Hz now.
     if (fabsf(ofr - targetRate) < 0.005f) {
@@ -436,7 +453,8 @@ static bool externalClockGenSyncImpl()
     int32_t delta = (int32_t)newClockFreq - (int32_t)old;
 
     // Clamp delta — large changes go through externalClockGenResetClock().
-    constexpr int32_t MAX_DELTA = 25000; // 25kHz per cycle
+    // (after v127i) forced PAL: bigger steps while the clock is far from the source (as v127j)
+    const int32_t MAX_DELTA = rto->presetIsPalForce60 ? 4000000 : 25000; // 25kHz per cycle otherwise
     if (delta > MAX_DELTA) delta = MAX_DELTA;
     if (delta < -MAX_DELTA) delta = -MAX_DELTA;
     newClockFreq = old + delta;
@@ -506,7 +524,7 @@ void statusBarTick()
     if (smoothed < 10.0f || fabsf(sfr - smoothed) > 0.5f) {
         smoothed = sfr; // first value or mode change
     }
-    // (after v108h) his report of 2026-11-17: Sonic 2 in two-player mode turns the Mega Drive interlaced, and the field
+    // (after v108h) 2026-11-17: Sonic 2 in two-player mode turns the Mega Drive interlaced, and the field
     // rate drops from 59.92 to 59.81 Hz (half a line more per field). Blended slowly, the rate crossed the PC Engine window
     // on the way down and on the way back. So when a 15 kHz source changes between progressive and interlaced (odd or
     // even line count), the new rate is taken at once instead of being blended with the old one.
@@ -521,7 +539,7 @@ void statusBarTick()
     // v43: SNES / NES detection from the field rate (user measurements: NTSC 60.10 Hz, PAL forced to NTSC 59.55 Hz, PAL 50.007 Hz).
     // Everything else (Mega Drive 59.92, PC Engine / PSX / N64 59.82, ...) uses the default placement.
     {
-        // v62: 1 = SNES / NES, 2 = PC Engine (59.80 - 59.84 Hz, measured by the user), 0 = anything else (Mega Drive values)
+        // v62: 1 = SNES / NES, 2 = PC Engine (59.80 - 59.84 Hz, measured), 0 = anything else (Mega Drive values)
         uint8_t detected = ((smoothed > 60.08f && smoothed < 60.12f) || (smoothed > 59.50f && smoothed < 59.60f) || (smoothed > 49.995f && smoothed < 50.02f)) ? 1 : 0;
         if (!detected && ((smoothed > 59.80f && smoothed < 59.84f) ||
                           (smoothed > 60.045f && smoothed < 60.065f))) // (after v123d) 262-line games (Bonk)
@@ -532,7 +550,7 @@ void statusBarTick()
         const uint8_t md = ((smoothed > 59.905f && smoothed < 59.930f) || (smoothed > 49.60f && smoothed < 49.80f) ||
                             (smoothed > 50.12f && smoothed < 50.22f) || (smoothed > 59.35f && smoothed < 59.45f)) ? 1 : 0;
         uint8_t mdNow = md;
-        // (after v107w) INTERLACED SOURCES, his decision of 2026-11-15. The input formatter counts the lines of a frame: an
+        // (after v107w) INTERLACED SOURCES, 2026-11-15. The input formatter counts the lines of a frame: an
         // even count (524, 624) is a 480i / 576i source, an odd one a 240p / 288p (the same test the sync watcher uses to
         // switch the deinterlacer on). Only for 15 kHz sources: a 480p source counts 524 too and is progressive.
         //  - at the Dreamcast's own rates (measured over RGB: 49.9992-49.9994 Hz PAL, 59.9392 Hz PAL60) it is the Dreamcast;
@@ -546,14 +564,14 @@ void statusBarTick()
             const bool interlaced = ((vpi >= 520 && vpi <= 528) || (vpi >= 620 && vpi <= 628)) && (vpi % 2 == 0);
             if (interlaced) {
                 const bool dc = (smoothed > 49.996f && smoothed < 50.002f) || (smoothed > 59.936f && smoothed < 59.942f);
-                // (after v108h) his report of 2026-11-17 (Sonic 2, two players: vp 524, fr 59.8076; normal play vp 523,
+                // (after v108h) 2026-11-17 (Sonic 2, two players: vp 524, fr 59.8076; normal play vp 523,
                 // fr 59.9217). An interlaced field carries half a line more, so the rate drops by 262 / 262.5 (60 Hz
                 // family) or 312 / 312.5 (50 Hz family): 59.92 -> 59.81, which sits in the PC Engine window and lost the
                 // Mega Drive's profile. A console that was ALREADY recognised keeps its profile anywhere between its
                 // interlaced rate and its progressive one. Only measured on the NTSC Mega Drive; the other windows are
                 // the same arithmetic on the measured progressive rates.
                 const float r = smoothed;
-                // (after v110b) his PAL fingerprint of Sonic 2 for two players (his Japanese console at 50 Hz): fr 50.2378,
+                // (after v110b) the PAL fingerprint of Sonic 2 for two players (the Japanese console at 50 Hz): fr 50.2378,
                 // vp 624, against 50.158 in normal play. At 50 Hz the field gets SHORTER (x 312 / 311.5, +0.16 %), not
                 // longer as at 60 Hz, so the 50 Hz windows reach both ways now: 49.70 -> ~49.78 for a real PAL console.
                 const bool keepMd = rto->consoleIsMd &&
@@ -580,7 +598,7 @@ void statusBarTick()
                 }
             }
         }
-        // (after v107y) THE DREAMCAST THROUGH VGA, his decision: same profile. Measured on his console (menu, 480p):
+        // (after v107y) THE DREAMCAST THROUGH VGA, same profile. Measured on the console (menu, 480p):
         // fr 59.9392, separate sync (csync 0), sync pulse 141 of 2341... (hs / ht = 0.0760, "hsr" 759.7). The GameCube through
         // the ODV in 480p has the same rate but composite sync and a 729 pulse; a PC at 640x480 is 59.94 Hz with separate sync
         // too, but its VGA pulse is far longer (~3.8 us, hsr ~1200). So: that rate, separate sync and a pulse of 740..780.
@@ -592,19 +610,25 @@ void statusBarTick()
                 mdNow = 0;
             }
         }
-        // (after v107y) THE DREAMCAST IN 240p, his decision: it runs at 59.8253 Hz, inside the PC Engine window (his PC
+        // (after v107y) THE DREAMCAST IN 240p, it runs at 59.8253 Hz, inside the PC Engine window (the PC
         // Engine through the ODV reads 59.8249: no field rate can part them). The sync pulse does: the Dreamcast over RGB
         // reads 747..755 in every fingerprint, anything through the ODV 729..738 (the ODV makes its own pulse). So in the PC
-        // Engine window a pulse of 745 or more is the Dreamcast. A Dreamcast through the ODV stays a PC Engine (he never
+        // Engine window a pulse of 745 or more is the Dreamcast. A Dreamcast through the ODV stays a PC Engine (never
         // uses it that way), and a PC Engine over RGB has a pulse nobody has measured yet.
         if (detected == 2 && rto->syncTypeCsync) {
             const uint32_t hsr = syncPulseShare();
             if (hsr >= 745 && hsr <= 780) {
-                detected = 3;
+                // (after v140i) 2026-12-01: THE GAMECUBE IN 240p, straight to the GBS (composite through a SCART adapter, three
+                // fingerprints): fr 59.8250-59.8252, vt 262, hsr 754.5-754.8. The Dreamcast over RGB: fr 59.8253, hsr 755.3. The
+                // pulse cannot part them, only the last 0.0001 Hz of the field rate does, so that is the limit: below ~59.82525
+                // it is the GameCube, above it the Dreamcast. With a margin each way once one of them is recognised, so the
+                // reading cannot flip between the two. The PC Engine (hsr 720 direct, 729-741 through the ODV) never gets here.
+                const float limit = (rto->consoleDetected == 4) ? 59.82535f : ((rto->consoleDetected == 3) ? 59.82515f : 59.82525f);
+                detected = (smoothed < limit) ? 4 : 3;
                 mdNow = 0;
             }
         }
-        // (after v107z) THE DREAMCAST IN 288p, measured by him on 2026-11-16 (240p Test Suite, "288p" mode, three readings):
+        // (after v107z) THE DREAMCAST IN 288p, measured on 2026-11-16 (240p Test Suite, "288p" mode, three readings):
         // fr 49.9195, vt 312, hsr 748.9, csync 1, vp 625 (progressive). The Saturn PAL (49.9198, vt 312) and the N64 PAL
         // (49.9198, vt 311) sit at the same rate, and the same line count for the Saturn, so neither can part them; the
         // pulse can, as in 240p: the Dreamcast over RGB reads 747..755, the Saturn and the N64 730..735 (a standard 4.7 us
@@ -626,17 +650,17 @@ void statusBarTick()
         // instead, and the load brings its placement and colours with it
         const bool modeRestore = consoleModeCheck();
         if (!modeRestore && (changed || wasStale)) {
-            // (after v122) his decision of 2026-11-22: "los ajustes de color deben cargarse sea perfil automatico o
+            // (after v122) 2026-11-22: "los ajustes de color deben cargarse sea perfil automatico o
             // elegido a mano". Only the mode refresh is still for the automatic profile: with a profile pinned by hand
-            // the detection must not go changing modes underneath him. The picture is another matter, and his colours
-            // and his saved gain now come back either way.
+            // the detection must not go changing modes underneath. The picture is another matter, and the colours
+            // and the saved gain now come back either way.
             if (uopt->consoleProfile == 0 && (changed || (!rto->dcVgaActive && dcVgaWanted())))
                 integerProfileRefresh(); // (after v108e) the Dreamcast through VGA, also when the detection only turned
                                          // fresh (it may have held DC already)
             // v79: the colour preset was applied at preset load time, when the detection still held the console that was
-            // connected before (the user saw his PC Engine colours land on a SNES). Now it waits for this moment.
+            // connected before (the PC Engine colours landed on a SNES). Now it waits for this moment.
             colorPresetApply();
-            autoGainApplySaved(); // (after v111h) the console is known now: the gain he saved for it, if there is one
+            autoGainApplySaved(); // (after v111h) the console is known now: the gain saved for it, if there is one
         }
     }
     } // measureIn
@@ -680,7 +704,7 @@ void externalClockGenRateModeTick()
         lastMode = uopt->outputRateMode;
         settled = false; // new mode: steer (also when going back to "follow")
     }
-    // (after v110c) his report of 2026-11-17: in «follow» with the frame time lock off, the output was steered only after a
+    // (after v110c) 2026-11-17: in «follow» with the frame time lock off, the output was steered only after a
     // preset load or a change of output mode, so when the source changed rate on its own (the 240p suite switched to 480i:
     // IN 59.8075, OUT 59.8312) nobody corrected it. Now «follow» re-checks every 5 s like the fixed rates, and changes the
     // clock only when the output is more than 0.005 Hz off. With the frame time lock on, it is the lock that follows.
