@@ -1313,6 +1313,7 @@ section[name="alert"] {
 
 /* v107j: the console choice in Modo: four options, the one in use marked */
 .gbs-cons .gbs-seg__b { font-size: 13px; padding: 12px 2px; }
+.gbs-cons .gbs-seg__b[data-prof="PC-Engine"] { white-space: nowrap; }
 .gbs-cons__desc { margin: 10px 0 0; }
 /* (after v107v) the profiles without measurements: folded under the four measured ones */
 .gbs-cons-more { display: block; width: 100%; margin: 8px 0 0; padding: 8px 2px; background: none; border: 0; color: var(--work-text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; opacity: .8; }

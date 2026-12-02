@@ -1138,13 +1138,13 @@ const paintLines = (raw, s) => {
     });
     return { row, dolor };
 };
-const WORK_WIDTH_SNESCRT = "Proporción similar a la que jugábamos a SNES en tele de tubo. Píxel no entero.";
+const WORK_WIDTH_SNESCRT = "Proporción similar a la que jugábamos a SNES en tele de tubo. Píxel no cuadrado.";
 const WORK_WIDTH_MD256 = "Píxel cuadrado en juegos de 256px, aunque nunca los jugamos tan estrechos. Quizá prefieras el modo 320px.";
 const WORK_WIDTH_SNES256 = "Píxel cuadrado en juegos de 256px, aunque nunca los jugamos tan estrechos. Quizá prefieras el modo CRT.";
 // (after v121) 2026-11-21: the 256 px button is square pixel, but that is not the shape anyone
 // played the PC Engine in, nor the one its art was drawn for. Shown in every mode, 4:3 and 16:9 alike.
 const WORK_WIDTH_PCE256 = "Píxel cuadrado en juegos de 256px, aunque nunca los jugamos tan estrechos. Quizá prefieras el modo CRT.";
-const WORK_WIDTH_PCECRT = "Proporción similar a la que jugábamos a PCE en tele de tubo. Píxel no entero.";
+const WORK_WIDTH_PCECRT = "Proporción similar a la que jugábamos a PCE en tele de tubo. Píxel no cuadrado.";
 const WORK_WIDTH_MD320 = "Píxel cuadrado en juegos 320px de MD.";
 // (after v130d) the PC Engine's 320 / 352 px buttons: their sentence is the description of the width, like every other button's
 // (it was a yellow notice before)
@@ -1169,6 +1169,14 @@ const DC_MODES = {
     3: ["720p x3", "1080p x4"],
     4: ["720p x3", "1080p x4"],
     5: ["720p x3", "1080p x4"], // (after v108b) the Dreamcast through VGA: Rama's presets with its measured placements on top
+};
+// (after v140c) the GameCube: its modes have no width buttons; the text says whether the whole screen is shown or how many
+// of the 240 lines are (720p x3 and 1080p x4 show all of them, 3 x 240 = 720 and 4 x 240 = 960; x4 in 720p shows 180 and x5 in 1080p 216)
+const GC_DESC = {
+    "720p x3": "Se muestra la pantalla completa.",
+    "1080p x4": "Se muestra la pantalla completa.",
+    "720p x4": "Se muestran 180 de las 240 líneas: se pierden 60.",
+    "1080p x5": "Se muestran 216 de las 240 líneas: se pierden 24.",
 };
 const DC_DESC = {
     // (after v108f) the simpler texts; for 480i/576i/VGA the data aspect 16:9 is «Normal» and 4:3 is «Panorámico»
@@ -1204,13 +1212,13 @@ const EMPTY_PROFILES = ["PlayStation", "Saturn", "Nintendo 64", "NES", "Master S
 // the profile in the bar: "profile MD", "profile auto SNES", "profile Neo Geo CD"
 // (after v108e) the profiles that keep only colour, filters, edges and last state: the Dreamcast is measured now (its button
 // is next to the Mega Drive's), and «Otras» is the choice for any console not in the list, with its own text
-const UNMEASURED = EMPTY_PROFILES.filter((n) => n !== "Dreamcast").concat(["Others"]); // (after v108f) the bar names it in English, «Otras» only on the screen
+const UNMEASURED = EMPTY_PROFILES.filter((n) => n !== "Dreamcast" && n !== "GameCube").concat(["Others"]); // (after v108f) the bar names it in English, «Otras» only on the screen
 const CONSOLE_DESC_OTHERS = "¿No encuentras tu consola? Usa esta opción: guarda el color, filtros, bordes y estados del último uso. Si la imagen no encaja, prueba los presets originales de Rama en la pestaña Modo. Facilitar tus mediciones y la huella de tu sistema ayudará a incluirla en el próximo firmware.";
 const barProfile = (text) => {
     const m = /profile (auto )?([^|\n]+)/.exec(text || "");
     return m ? { auto: !!m[1], name: m[2].trim() } : null;
 };
-const CONSOLE_DESC = "Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware sólo está probado con: PC-Engine, Mega Drive, Super Nintendo y Dreamcast. El resto de perfiles son genéricos.";
+const CONSOLE_DESC = "Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware sólo está probado con: PC-Engine, Mega Drive, Dreamcast, Super Nintendo y GameCube. El resto de perfiles son genéricos.";
 // (after v107v) 2026-11-14 the profiles without measurements
 const CONSOLE_DESC_EMPTY = "Perfil sin mediciones, de momento sólo guarda el color, filtros, bordes y estados del último uso. Si sabes calcular el píxel cuadrado para este sistema, ponte en contacto con Alexei. Facilitar tus mediciones y la huella de tu sistema, ayudará a incluirlo en el próximo firmware.";
 // (after v110b) the bar no longer says "paso 1 de 3": it names the width the user chose, with the same
@@ -1324,9 +1332,10 @@ const parseWork = (text) => {
     const bp = barProfile(lines[1] || "");
     const md = /profile (auto )?MD\b/.test(lines[1] || "") || (!!bp && (EMPTY_PROFILES.indexOf(bp.name) >= 0 || bp.name === "Others"));
     const snes = /profile (auto )?SNES\b/.test(lines[1] || "");
+    const gc = !!bp && bp.name === "GameCube"; // (after v140c) its own texts and no width buttons
     const pce = /profile (auto )?PC-Engine\b/.test(lines[1] || "");
     // (after v108h) 1080p x4 has shapes too with the Mega Drive (and the Dreamcast): its key carries the shape
-    return { mode, aspect, step, steps, key: mode.indexOf("720p") === 0 || ((mode === "1080p x4" || mode === "1080p x5") && aspect) ? `${mode} ${aspect}` : mode, md, snes, pce, fine: last.indexOf("fine") >= 0 };
+    return { mode, aspect, step, steps, gc, key: mode.indexOf("720p") === 0 || ((mode === "1080p x4" || mode === "1080p x5") && aspect) ? `${mode} ${aspect}` : mode, md, snes, pce, fine: last.indexOf("fine") >= 0 };
 };
 // what the pad has done since the mode was last placed
 const work = {
@@ -1404,7 +1413,9 @@ const updateWorkScreen = (raw) => {
         const t = translateStatus(raw).split("\n").filter((l) => !/^mem \d+ \d+/.test(l) && !/^v /.test(l)).map(esc);
         if (t[1] !== undefined) {
             const known = t[1].indexOf("sin detectar") < 0;
-            t[1] = `<span class="gbs-dot${known ? " gbs-dot--on" : ""}">●</span> ` + t[1];
+            // (after v140b) with a console chosen by hand the line is only "perfil X": no dot, nothing was detected to show
+            if (!/^perfil /.test(t[1]))
+                t[1] = `<span class="gbs-dot${known ? " gbs-dot--on" : ""}">●</span> ` + t[1];
         }
         bar.innerHTML = t.join("\n");
     }
@@ -1417,7 +1428,8 @@ const updateWorkScreen = (raw) => {
         const m = c.getAttribute("data-mode") || "";
         // (after v124e) 720p x5 is useless with the PC Engine (crops top and bottom; 1080p x5 shows it whole).
         // Only hidden here, the firmware keeps the mode in case it is needed again. Shown if it is the mode in use.
-        const pceX5Hidden = m === "720p x5" && !!s.pce && s.mode !== "720p x5";
+        // GameCube: no 720p x5 either (it is only for tiny windows such as the Super Game Boy's, which the GameCube does not have).
+        const pceX5Hidden = m === "720p x5" && (!!s.pce || !!s.gc) && s.mode !== "720p x5";
         (dcModes && dcModes.indexOf(m) < 0) || pceX5Hidden ? c.setAttribute("hidden", "") : c.removeAttribute("hidden");
         // (after v108d) in 480i / 576i / VGA neither multiplier is real (2 and 1.5 lines), so plain «720p» / «1080p»
         if (m === "1080p x4")
@@ -1511,9 +1523,11 @@ const updateWorkScreen = (raw) => {
                                         s.pce && wStep === 1 ? WORK_WIDTH_PCECRT :
                                             WORK_WIDTH[wStep];
         const dcd = dcModes ? DC_DESC[`${dcNow} ${s.mode}${s.aspect ? " " + s.aspect : ""}`] || DC_DESC[`${dcNow} ${s.mode}`] : "";
+        const gcd = s.gc ? GC_DESC[s.mode] || "" : "";
         desc.innerHTML = dcd
             ? dcd // (after v108f) no second line for the Dreamcast: the text and the button names already say it
-            : d ? [lines.row ? "" : d[0], w, d[1]].filter((x) => !!x).join("<br>") : w;
+            : gcd ? gcd
+                : d ? [lines.row ? "" : d[0], w, d[1]].filter((x) => !!x).join("<br>") : w;
         // v107f: 720p x5 at whole pixels is 256 x 5 = 1280 columns, the full width the scaler can draw in 720p
         if (s.mode === "720p x5" && s.step === 0) {
             noteList.push("Límite del lienzo: a 5 columnas por píxel la imagen ocupa todo el ancho que el escalador puede dibujar en 720p. " +
@@ -1616,9 +1630,13 @@ const updateWorkScreen = (raw) => {
         if (consDesc)
             consDesc.textContent = bp && bp.name === "Others" ? CONSOLE_DESC_OTHERS : emptyInUse ? CONSOLE_DESC_EMPTY : CONSOLE_DESC;
         const autoBtn = cons.querySelector('[data-prof="auto"]');
-        const names = { MD: "Mega Drive", SNES: "SNES", "PC-Engine": "PC Engine" };
-        if (autoBtn)
-            autoBtn.textContent = bp && bp.auto ? `Auto · ${names[bp.name] || bp.name}` : "Auto";
+        const names = { MD: "Mega Drive", SNES: "SNES", "PC-Engine": "PC-Engine", GameCube: "GameCube" };
+        // (after v140b) Auto is a switch: ON = the detection picks the profile (and the button says which), OFF = the console
+        // chosen by hand. "data-now" is what a press while it is ON keeps as the hand choice, so the picture does not move
+        if (autoBtn) {
+            autoBtn.textContent = bp && bp.auto ? `Auto ON · ${names[bp.name] || bp.name}` : "Auto OFF";
+            autoBtn.setAttribute("data-now", bp && bp.auto ? bp.name : "");
+        }
     }
     // v107h: the colour tab says whose colour profile it is saving
     // v107p: from "cfg=" (whose picture memory is in use), which knows an unknown console from the Mega Drive
@@ -1632,7 +1650,7 @@ const updateWorkScreen = (raw) => {
         const stepNames = s.md ? ["256 px", "320 px", "ancho", "llenar"] : ["256 px", "CRT", "ancho", "llenar"];
         const st = s.key === "720p x3 4:3" || s.steps === 2 ? Math.min(s.step, 1) : s.step;
         placeLabel.textContent = s.mode
-            ? `Colocación · ${s.mode}${st >= 0 ? " " + stepNames[Math.min(st, 3)] : ""}`
+            ? `Colocación · ${s.mode}${st >= 0 && !s.gc ? " " + stepNames[Math.min(st, 3)] : ""}`
             : "Colocación · preset de fábrica";
     }
     // v107f: the size buttons say what they are for on each console. SNES: every game is 256 px, so the first is named by
@@ -1662,7 +1680,7 @@ const updateWorkScreen = (raw) => {
     const stepsRow = document.getElementById("workSteps");
     // (after v107z) the Dreamcast's modes have no sizes: each one is the measured picture for its signal
     if (stepsRow)
-        s.mode && !dcModes ? stepsRow.removeAttribute("hidden") : stepsRow.setAttribute("hidden", "");
+        s.mode && !dcModes && !s.gc ? stepsRow.removeAttribute("hidden") : stepsRow.setAttribute("hidden", "");
     // (after v107r) the edge note, the text, in every whole-pixel mode (the stock preset has no edge to keep), and not in
     // DOLOR: a joke, nothing is kept there
     const edgeNote = document.getElementById("workEdgeNote");
@@ -2151,6 +2169,20 @@ const initGBSButtons = () => {
         setSlot,
     };
     const buttons = nodelistToArray(document.querySelectorAll("[gbs-click]"));
+    // (after v140b) the Auto button of the Consola card is a switch. While it is ON a press turns it OFF keeping the profile
+    // the bar names (as if that console had been chosen), and while it is OFF a press gives the choice back to the detection
+    const autoSwitch = document.querySelector('#workConsole [data-prof="auto"]');
+    if (autoSwitch) {
+        autoSwitch.addEventListener("click", () => {
+            const now = autoSwitch.getAttribute("data-now") || "";
+            const target = now
+                ? document.querySelector(`#workConsole [data-prof="${now}"], #workConsoleOthers [data-prof="${now}"]`)
+                : autoSwitch;
+            const msg = target ? target.getAttribute("gbs-message") : null;
+            if (msg)
+                actions.img(msg);
+        });
+    }
     buttons.forEach((button) => {
         const clickMode = button.getAttribute("gbs-click");
         const message = button.getAttribute("gbs-message");
@@ -2219,7 +2251,7 @@ const buildDiagnosticsText = () => {
     const log = GBSControl.ui.terminal.value;
     const tail = log.length > 6000 ? log.substring(log.length - 6000) : log;
     return [
-        "GBS-Control diagnostics (web UI 3x4x-v130k)",
+        "GBS-Control diagnostics (web UI 3x4x-v141)",
         new Date().toISOString(),
         "Status: " + (statusBar ? statusBar.textContent : "n/a"),
         "Free heap: " + (lastFreeHeap ? `${lastFreeHeap} bytes` : "n/a"), // (after v111c)
@@ -2258,7 +2290,9 @@ const initDiagnosticsButton = () => {
             // (the browser still counts that as part of the click; if it does not, the text is saved as a file).
             const term = GBSControl.ui.terminal;
             const before = term.value.length + GBSControl.queuedText.length;
-            const marker = code ? "huella:" : "HT / scale";
+            // (after v140k) the fingerprint now has a second line (the vertical interval), printed after ~1024 more readings: the
+            // copy waits for its last word («muestras»), or it went out cut after «eq»
+            const marker = code ? "muestras " : "HT / scale";
             (code ? loadImg(code) : loadDoc(",")).catch(() => { });
             const started = Date.now();
             const poll = () => {
@@ -2360,7 +2394,7 @@ const exportProfile = () => {
         .then((files) => {
         const profile = {
             gbsProfile: 1,
-            firmware: "3x4x-v130k",
+            firmware: "3x4x-v141",
             name: meta.name,
             meta: {
                 presetID: meta.presetID,
@@ -2831,7 +2865,7 @@ const colorExport = () => {
                 gbsAlert(`El perfil de ${name} no tiene nada guardado. Pulsa GUARDAR antes de exportar.`);
                 return;
             }
-            const payload = { gbsColor: 1, firmware: "3x4x-v130k", consola: name, perfil: slot, datos: data };
+            const payload = { gbsColor: 1, firmware: "3x4x-v141", consola: name, perfil: slot, datos: data };
             downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }), `color-${COLOR_FILE_SLUGS[slot] || "consola"}.gbsc`);
         })
             .catch(() => gbsAlert("No se ha podido exportar. Inténtalo otra vez."));

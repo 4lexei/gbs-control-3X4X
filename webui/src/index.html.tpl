@@ -172,12 +172,15 @@
             <div class="gbs-card">
               <div class="gbs-card__label">Consola</div>
               <div class="gbs-seg gbs-cons" id="workConsole">
-                <button gbs-message="42" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="auto">Auto</button>
+                <!-- (after v140b) Auto is a switch (ON / OFF): its click is handled in index.ts -->
+                <button gbs-message="42" gbs-message-type="img" class="gbs-seg__b" data-prof="auto">Auto OFF</button>
+                <button gbs-message="45" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="PC-Engine">PC-Engine</button>
                 <button gbs-message="43" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="MD">Mega Drive</button>
-                <button gbs-message="44" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="SNES">SNES</button>
-                <button gbs-message="45" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="PC-Engine">PC Engine</button>
                 <!-- (after v108e) the Dreamcast out of «Otras consolas» now that it is measured -->
                 <button gbs-message="69" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="Dreamcast">Dreamcast</button>
+                <button gbs-message="44" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="SNES">SNES</button>
+                <!-- (after v140c) the GameCube out of «Otras consolas» too: it has its own modes now -->
+                <button gbs-message="72" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="GameCube">GameCube</button>
               </div>
               <button type="button" class="gbs-cons-more" id="workConsoleMore">Otras consolas ▸</button>
               <div class="gbs-grid3 gbs-cons-others" id="workConsoleOthers" hidden>
@@ -192,12 +195,11 @@
                 <button gbs-message="68" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Jaguar">Jaguar</button>
                 <button gbs-message="70" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="PlayStation 2">PlayStation 2</button>
                 <button gbs-message="71" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Xbox">Xbox</button>
-                <button gbs-message="72" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="GameCube">GameCube</button>
                 <button gbs-message="73" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Wii">Wii</button>
                 <!-- (after v108e) for whoever does not see the console and does not know what to choose -->
                 <button gbs-message="75" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Others">Otras</button>
               </div>
-              <div class="gbs-card__desc gbs-col__desc gbs-cons__desc" id="workConsoleDesc">Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware sólo está probado con: PC-Engine, Mega Drive, Super Nintendo y Dreamcast. El resto de perfiles son genéricos.</div>
+              <div class="gbs-card__desc gbs-col__desc gbs-cons__desc" id="workConsoleDesc">Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware sólo está probado con: PC-Engine, Mega Drive, Dreamcast, Super Nintendo y GameCube. El resto de perfiles son genéricos.</div>
             </div>
             <div class="gbs-card" id="workSlot">
               <div class="gbs-card__label">Presets personales</div>
@@ -526,9 +528,9 @@
               <li>Todo lo de este bloque solo actúa sobre un perfil de consola que tenga un estado guardado (o mientras el auto-reintento busca uno), así que una consola que ya funciona se queda exactamente igual.</li>
               <li>Mientras hay un estado guardado en uso, la recuperación ya no sobrescribe el pulse ignore ni el coast, que era lo que lo estropeaba en cada intento.</li>
               <li>El estado guardado se vuelve a escribir tras cada carga de preset, y «cargar sync» lo escribe de nuevo en cualquier momento. Contiene el nivel SOG, el coast y si quedó sin fijar, el pulse ignore y la fase: lo que necesita una fuente débil o problemática y lo que el vigilante tendría que volver a buscar desde cero.</li>
-              <li>La receta ODV escribe el estado que se midió funcionando con la PC Engine a través de un transcodificador ODV (nivel SOG 14, coast 16/256 sin fijar, pulse ignore 51), como punto de partida en vez de nada. No es una garantía: captúralo si la imagen sale bien.</li>
+              <li hidden>La receta ODV escribe el estado que se midió funcionando con la PC Engine a través de un transcodificador ODV (nivel SOG 14, coast 16/256 sin fijar, pulse ignore 51), como punto de partida en vez de nada. No es una garantía: captúralo si la imagen sale bien.</li>
               <li>Ignorar pulsos falsos (experimental): para consolas conectadas a través de un transcodificador (ODV y similares) que no enganchan. El GBS deja de hacer caso a los pulsos de sincronía falsos que mete el transcodificador. No cambia nada más; apágalo si no lo necesitas.</li>
-              <li>Receta ODV 60 Hz: para juegos de PC-Engine a 60,05 Hz, como Bonk u Out Run, que no enganchan con la receta normal.</li>
+              <li hidden>Receta ODV 60 Hz: para juegos de PC-Engine a 60,05 Hz, como Bonk u Out Run, que no enganchan con la receta normal.</li>
               <li>Info de sync escribe el estado actual de la sincronía en el log, para comparar ajustes mientras los pruebas.</li>
             </ul>
             <div class="gbs-flex gbs-margin__bottom--16">
@@ -634,7 +636,9 @@
                 <div>olvidar sync</div>
               </button>
             </div>
-            <div class="gbs-flex gbs-margin__bottom--16">
+            <!-- (after v140m) the two old recipes hidden: the «receta de prueba» below is the one that locks at the first try
+                 (GameCube and PC Engine) and the one written by itself when the sync jumps. The firmware keeps them. -->
+            <div class="gbs-flex gbs-margin__bottom--16" hidden>
               <button
                 gbs-message="14"
                 gbs-message-type="img"
@@ -1421,7 +1425,7 @@
             <div class="gbs-card">
               <div class="gbs-card__label">Actualizar firmware</div>
               <div class="gbs-card__desc gbs-col__desc">Elige el archivo firmware.bin del proyecto compilado (.pio/build/gbsc/firmware.bin) y pulsa subir. No apagues el GBS hasta que termine.</div>
-              <div class="gbs-sys__ver">Versión de la web: <b>3x4x-v130k</b></div>
+              <div class="gbs-sys__ver">Versión de la web: <b>3x4x-v141</b></div>
               <label class="gbs-chip gbs-chip--flat gbs-sys__file"><span>elegir archivo</span><small gbs-update-filename>ninguno elegido</small><input type="file" accept=".bin" gbs-update-file /></label>
               <div class="gbs-sys__status" gbs-update-status></div>
               <div class="gbs-sys__bar" gbs-update-bar-wrap hidden><div gbs-update-bar></div></div>
