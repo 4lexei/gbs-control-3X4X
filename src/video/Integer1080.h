@@ -34,6 +34,7 @@ uint8_t activeConsoleProfile();
 // 4..17, kept after them so every file of v108e (colours, sync states, edges, last modes) still reads the same.
 #define CONSOLE_PROFILE_OTHERS 18
 #define CONSOLE_PROFILE_FIRST_EMPTY 4
+#define CONSOLE_PROFILE_GAMECUBE 16
 #define CONSOLE_PROFILE_DREAMCAST 13 // (after v107w) the first one Auto can recognise (rto->consoleDetected 3)
 uint8_t settingsProfile();
 // (after v107z) THE DREAMCAST'S OWN MODES, the measurements of 2026-11-16 with the 240p Test Suite. What the Dreamcast is

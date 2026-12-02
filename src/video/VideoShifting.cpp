@@ -4,6 +4,7 @@
 #include "../gbs/tv5725.h"
 #include "framesync.h"
 #include "VideoScaling.h"
+#include "Integer1080.h"
 #include "../gbs/GBSPresets.h"
 
 void shiftHorizontal(uint16_t amountToShift, bool subtracting)
@@ -348,6 +349,10 @@ void moveCanvasHorizontal(bool right)
                 const uint16_t rst = GBS::IF_HSYNC_RST::read();
                 const uint32_t span = (704UL * GBS::VDS_HSCALE::read() * rst + 193UL * 1172) / (386UL * 1172); // (after v127z) x rst / 1172: the stock-clock sample domain
                 hbinCap = (rst > span) ? (uint16_t)(rst - span) : 0;
+                // GameCube: the left move goes 150 units past that limit (the grid has to be centred further left than the clean
+                // span allows); beyond it the right edge can show pixels of the next line.
+                if (settingsProfile() == CONSOLE_PROFILE_GAMECUBE)
+                    hbinCap += 150;
             }
             if (GBS::IF_HBIN_SP::read() + step <= hbinCap) {
                 GBS::IF_HBIN_SP::write(GBS::IF_HBIN_SP::read() + step);
@@ -357,7 +362,9 @@ void moveCanvasHorizontal(bool right)
         }
     } else if (!rto->outModeHdBypass) {
         const uint16_t step = fine ? 1 : 4;
-        const uint16_t lim = GBS::IF_HSYNC_RST::read() - 0x30;
+        // GameCube: the capture window can go 0x20 closer to the line reset (margin 0x10 instead of 0x30); past that the
+        // end of the capture can pick up pixels of the next line
+        const uint16_t lim = GBS::IF_HSYNC_RST::read() - (settingsProfile() == CONSOLE_PROFILE_GAMECUBE ? 0x10 : 0x30);
         uint16_t sp = GBS::IF_HB_SP2::read();
         uint16_t st = GBS::IF_HB_ST2::read();
         if (right) {

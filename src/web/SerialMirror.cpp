@@ -21,9 +21,20 @@ static const char *const NOISY_PREFIXES[] = {
     "FrameSyncManager::runFrequency()",
     // (after v111h) 2026-11-21: the deinterlacer switching back and forth is housekeeping, not news
     "motion adaptive",
+    // (after v140l) the sync processor's debug notice, dozens of times a minute while the ODV jumps
+    "(debug) ign. length",
 };
 
 bool SerialMirror::isNoisyLine(const char *s, size_t n) {
+    // (after v140l) the watcher's progress marks («.», «*») are printed on the same line before the next message, so
+    // "..*[3x4x-v140k] motion adaptive OFF" never matched its prefix. They are skipped first, and a line made of
+    // nothing but those marks is housekeeping too.
+    while (n > 0 && (*s == '.' || *s == '*' || *s == ' ' || *s == '\r')) {
+        s++;
+        n--;
+    }
+    if (n == 0 || (n == 1 && *s == '\n'))
+        return true;
     // (after v111h) our own lines carry the "[3x4x-vNNN] " tag; skip it, so a prefix matches the text itself and does
     // not have to be written with the version in it
     if (n > 7 && strncmp(s, "[3x4x-v", 7) == 0) {

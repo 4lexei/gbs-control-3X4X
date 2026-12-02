@@ -314,7 +314,7 @@ void syncFinishSetup()
             }
             GBS::TEST_BUS_SEL::write(debugRegBackup);
             GBS::PAD_BOUT_EN::write(debugPinBackup);
-            SerialM.println(F("[3x4x-v130k] auto gain: one pass while locking"));
+            SerialM.println(F("[3x4x-v141] auto gain: one pass while locking"));
         }
     }
 }
@@ -327,7 +327,7 @@ void syncAutoLockRearm()
     rto->clampPositionIsSet = false;
     rto->continousStableCounter = 0;
     autoLockGraceUntil = millis() + 1200;
-    SerialM.println(F("[3x4x-v130k] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
+    SerialM.println(F("[3x4x-v141] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
 }
 
 // v66: hands-free attempts. While auto-retry is on, a locked state is let go again after a few seconds so the next
@@ -343,13 +343,77 @@ void syncAutoRetryTick()
     autoRetryAt = 0;
     rto->syncWatcherEnabled = true;
     syncAutoLockRearm();
-    SerialM.println(F("[3x4x-v130k] auto-retry: next attempt"));
+    SerialM.println(F("[3x4x-v141] auto-retry: next attempt"));
 }
 
 void runSyncWatcher()
 {
     if (!rto->boardHasPower) {
         return;
+    }
+
+    // (after v140d) with a saved sync state in force, it is written again every 2 minutes, as «load sync» does by hand:
+    // on the sources that use it (GameCube, PC Engine through the ODV) the picture sometimes drifts up or sits badly after a
+    // while, and writing the state again puts it back; when it is already right nothing moves.
+    {
+        static unsigned long lastSyncReload = millis();
+        if (!syncPresetInUse() || rto->applyPresetDoneStage != 1) {
+            lastSyncReload = millis(); // the count starts again from the moment the state is in force
+        } else if (millis() - lastSyncReload > 120000UL) {
+            lastSyncReload = millis();
+            // the only cost is a few register writes every 2 minutes; with no signal there is nothing to write
+            if (getStatus16SpHsStable()) {
+                syncPresetReapply(); // the saved state, or the recipe in force
+            }
+        }
+    }
+
+    // (after v140l) and after a loss of sync: once the signal has been back and stable for 1.5 s, the saved state of the
+    // profile is written again, as «load sync» by hand. A loss is where the picture tends to come back badly placed
+    // (it rises or dances) with the sources that need a saved state.
+    {
+        static uint16_t lastLosses = 0;
+        static bool reloadPending = false;
+        static unsigned long stableSince = 0;
+        // A STORM: 4 losses within 15 s (the ODV at power on, jumping again and again, with the board too busy recovering
+        // for the web to answer). Then the saved state goes in at once, without waiting for a stable signal that never
+        // comes, so the sync settles and the interface answers again. Only with a saved state: a source without one
+        // (no ODV, no saved state) never gets anything written by this.
+        static unsigned long stormStart = 0, stormCooldown = 0;
+        static uint8_t stormCount = 0;
+        if (rto->statLosses != lastLosses) {
+            lastLosses = rto->statLosses;
+            reloadPending = true;
+            stableSince = 0;
+            if (stormCount == 0 || millis() - stormStart > 15000UL) {
+                stormStart = millis();
+                stormCount = 0;
+            }
+            stormCount++;
+            // with nothing in force, the recipe of the «receta de prueba» button is the one written: the 60 Hz recipe with
+            // pre/post coast 9/9, the best one so far (it locks at the first try with the GameCube and the PC Engine)
+            if (stormCount >= 4 && (stormCooldown == 0 || millis() - stormCooldown > 15000UL)) {
+                stormCount = 0;
+                stormCooldown = millis();
+                reloadPending = false;
+                SerialM.println(F("[3x4x-v141] sync jumping (4 losses in 15 s): writing the sync"));
+                if (!syncPresetReapply())
+                    syncPresetApplyOdvRecipeTest();
+            }
+        }
+        if (reloadPending) {
+            if (!syncPresetInUse() || rto->applyPresetDoneStage != 1 || !getStatus16SpHsStable()) {
+                stableSince = 0;
+                if (!syncPresetInUse() && !syncPresetAvailable())
+                    reloadPending = false; // nothing in force: nothing to write
+            } else if (stableSince == 0) {
+                stableSince = millis();
+            } else if (millis() - stableSince > 1500) {
+                reloadPending = false;
+                syncPresetReapply();
+                SerialM.println(F("[3x4x-v141] sync lost and back: the sync in force written again"));
+            }
+        }
     }
 
     static uint8_t newVideoModeCounter = 0;
@@ -875,7 +939,7 @@ void runSyncWatcher()
                 if (uopt->autoRetrySync) {
                     autoRetryAt = millis() + 3500; // v66: hands-free attempts, so only watching and capturing is left
                 }
-                SerialM.print(F("[3x4x-v130k] auto-lock: sync watcher paused at "));
+                SerialM.print(F("[3x4x-v141] auto-lock: sync watcher paused at "));
                 SerialM.print(want);
                 SerialM.println(F(" stable reads (the watcher kept quiet while counting). Press SyncWatcher to try again from a clean state; nothing is detected while it is paused"));
             }
@@ -919,7 +983,7 @@ void runSyncWatcher()
                                 }
                                 enableMotionAdaptDeinterlace();
                                 // (after v107y) say it when the firmware switches it by itself
-                                SerialM.print(F("[3x4x-v130k] motion adaptive ON (vp "));
+                                SerialM.print(F("[3x4x-v141] motion adaptive ON (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {
@@ -941,7 +1005,7 @@ void runSyncWatcher()
                             if (uopt->deintMode == 0 && rto->motionAdaptiveDeinterlaceActive) {
                                 disableMotionAdaptDeinterlace();
                                 // (after v107y) and when it switches it off by itself
-                                SerialM.print(F("[3x4x-v130k] motion adaptive OFF (vp "));
+                                SerialM.print(F("[3x4x-v141] motion adaptive OFF (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {

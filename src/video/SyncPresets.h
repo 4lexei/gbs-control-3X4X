@@ -25,6 +25,8 @@ void syncPresetClear();
 bool syncPresetAvailable();
 // Write the known-good PC Engine state (measured on v64) without having to win the lottery first.
 void syncPresetApplyOdvRecipe();
+bool syncPresetInUse();   // (after v140l) a saved state or a recipe in force
+bool syncPresetReapply(); // (after v140l) writes it again; false when there is nothing
 // (after v125) the Bonk capture, for the PC Engine's 60.05 Hz games (web code 90)
 void syncPresetApplyOdvRecipe60();
 // (after v126b) temporary test: the 60 Hz recipe with pre / post coast 9 / 9 (web code 92)

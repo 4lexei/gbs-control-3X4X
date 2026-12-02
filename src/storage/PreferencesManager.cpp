@@ -205,7 +205,7 @@ static void writeUserPrefsNow()
     f.close();
     syncReverseRotaryEncoderIsrMirror(); // before the comparison: it must run on every call, as it always did
     if (f.over) { // should never happen: the buffer is bigger than the file
-        SerialM.println(F("[3x4x-v130k] preferences: buffer too small, not saved"));
+        SerialM.println(F("[3x4x-v141] preferences: buffer too small, not saved"));
         return;
     }
     if (prefsSameAsFlash(f.b, f.n))

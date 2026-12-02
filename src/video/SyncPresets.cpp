@@ -123,7 +123,7 @@ void syncPresetsLoad()
     f.close();
     for (uint8_t s = 0; s < SYNC_PRESET_SLOTS; s++) {
         if (slots[s].valid) {
-            SerialM.print(F("[3x4x-v130k] sync state saved for "));
+            SerialM.print(F("[3x4x-v141] sync state saved for "));
             SerialM.println(slotName(s));
         }
     }
@@ -158,7 +158,7 @@ void syncPresetCaptureNow()
     p.clampWasSet = rto->clampPositionIsSet ? 1 : 0;
     rto->syncPresetActive = true; // v70: from now on the recovery leaves these values alone
     saveToFile();
-    SerialM.print(F("[3x4x-v130k] sync state captured for "));
+    SerialM.print(F("[3x4x-v141] sync state captured for "));
     SerialM.print(slotName(s));
     SerialM.print(F(": SOG level "));
     SerialM.print(p.sogLevel);
@@ -176,7 +176,7 @@ void syncPresetCaptureNow()
     SerialM.print(p.phaseADC);
     SerialM.println(F(". It is written back after every preset load"));
     // (after v123g) every stored field, in file order, so it can be handed over to be built in as the default
-    SerialM.print(F("[3x4x-v130k] sync state, all fields: "));
+    SerialM.print(F("[3x4x-v141] sync state, all fields: "));
     const uint8_t *b = (const uint8_t *)&p;
     for (uint8_t i = 0; i < SYNC_PRESET_FIELDS; i++) {
         if (i)
@@ -209,7 +209,7 @@ void syncPresetApply(bool quiet)
     const SyncPreset &p = slots[s];
     if (!p.valid) {
         if (!quiet) {
-            SerialM.print(F("[3x4x-v130k] no sync state saved for "));
+            SerialM.print(F("[3x4x-v141] no sync state saved for "));
             SerialM.println(slotName(s));
         }
         return;
@@ -222,7 +222,7 @@ void syncPresetApply(bool quiet)
     rto->phaseADC = p.phaseADC;
     setAndUpdateSogLevel(rto->currentLevelSOG); // re-latches SP / ADPLL with the phase above
     rto->phaseIsSet = true;                     // do not search for a phase over the captured one
-    SerialM.print(F("[3x4x-v130k] sync state written for "));
+    SerialM.print(F("[3x4x-v141] sync state written for "));
     SerialM.print(slotName(s));
     SerialM.print(F(": SOG level "));
     SerialM.print(p.sogLevel);
@@ -242,7 +242,7 @@ void syncPresetClear()
     memset(&slots[s], 0, sizeof(SyncPreset));
     rto->syncPresetActive = false;
     saveToFile();
-    SerialM.print(F("[3x4x-v130k] sync state removed for "));
+    SerialM.print(F("[3x4x-v141] sync state removed for "));
     SerialM.println(slotName(s));
 }
 
@@ -250,7 +250,7 @@ void syncPresetPrintSaved()
 {
     const uint8_t s = activeSlot();
     const SyncPreset &p = slots[s];
-    SerialM.print(F("[3x4x-v130k] saved sync state for "));
+    SerialM.print(F("[3x4x-v141] saved sync state for "));
     SerialM.print(slotName(s));
     if (!p.valid) {
         SerialM.println(F(": none"));
@@ -292,9 +292,14 @@ void syncPresetPrintSaved()
 // coast set, clamp set. The only difference with the capture of 22-11 for the normal games is H protect (1 there 0).
 static const uint8_t PCE262_RECIPE[SYNC_PRESET_FIELDS] = {1, 14, 1, 16, 0, 0, 1, 7, 3, 2, 1, 0, 11, 16, 1, 1};
 
+// (after v140l) which recipe button wrote the sync in force (0 none, 1 ODV, 2 ODV 60 Hz, 3 test), so that the automatic
+// reloads (every 2 minutes, after a loss, in a storm of losses) can write the same one again
+static uint8_t lastRecipe = 0;
+
 // (after v125) a second recipe button of its own (no switching by the game on screen)
 void syncPresetApplyOdvRecipe60()
 {
+    lastRecipe = 2;
     {
         const uint8_t *b = PCE262_RECIPE;
         writeState(b[1], (uint16_t)b[3] | ((uint16_t)(b[4] & 0x0f) << 8), (uint16_t)b[5] | ((uint16_t)(b[6] & 0x0f) << 8),
@@ -305,7 +310,7 @@ void syncPresetApplyOdvRecipe60()
         rto->phaseIsSet = true;
         rto->syncPresetActive = true;
         syncFinishSetup();
-        SerialM.println(F("[3x4x-v130k] ODV 60 Hz recipe written (the Bonk capture): SOG 14, coast 16/256, pulse ignore 2, H protect 1, phase 11/16"));
+        SerialM.println(F("[3x4x-v141] ODV 60 Hz recipe written (the Bonk capture): SOG 14, coast 16/256, pulse ignore 2, H protect 1, phase 11/16"));
     }
 }
 
@@ -314,6 +319,7 @@ void syncPresetApplyOdvRecipe60()
 // scanlines); the old one is right in 720p and snows in 1080p. Temporary button, to be removed once settled.
 void syncPresetApplyOdvRecipeTest()
 {
+    lastRecipe = 3;
     const uint8_t *b = PCE262_RECIPE;
     writeState(b[1], (uint16_t)b[3] | ((uint16_t)(b[4] & 0x0f) << 8), (uint16_t)b[5] | ((uint16_t)(b[6] & 0x0f) << 8),
                9, 9, b[9], b[10], b[11], b[14] != 0, b[15] != 0);
@@ -323,11 +329,12 @@ void syncPresetApplyOdvRecipeTest()
     rto->phaseIsSet = true;
     rto->syncPresetActive = true;
     syncFinishSetup();
-    SerialM.println(F("[3x4x-v130k] TEST recipe written: the 60 Hz one with pre/post coast 9/9 (SOG 14, coast 16/256, pulse ignore 2, H protect 1, phase 11/16)"));
+    SerialM.println(F("[3x4x-v141] TEST recipe written: the 60 Hz one with pre/post coast 9/9 (SOG 14, coast 16/256, pulse ignore 2, H protect 1, phase 11/16)"));
 }
 
 void syncPresetApplyOdvRecipe()
 {
+    lastRecipe = 1;
     // (after v123k) of 2026-11-22: back to the v64 recipe; with the capture of today (PCE_FACTORY_SYNC
     // above, kept for reference) the PC Engine found its place much harder.
     // The state measured on v64 with the PC Engine through the ODV, in the one attempt that came out perfect:
@@ -338,5 +345,28 @@ void syncPresetApplyOdvRecipe()
     writeState(14, 16, 256, 9, 9, 51, GBS::SP_H_PROTECT::read(), GBS::SP_NO_COAST_REG::read(), false, false);
     rto->syncPresetActive = true;
     syncFinishSetup();
-    SerialM.println(F("[3x4x-v130k] ODV recipe written: SOG level 14, coast 16/256 unfixed, pulse ignore 51. Capture it if the picture comes out right"));
+    SerialM.println(F("[3x4x-v141] ODV recipe written: SOG level 14, coast 16/256 unfixed, pulse ignore 51. Capture it if the picture comes out right"));
+}
+
+// (after v140l) THE SYNC IN FORCE, WRITTEN AGAIN. The profile's saved state first; if there is none, the recipe button that
+// was pressed (the recipes are the same for every GBS). Returns false when there is nothing to write.
+bool syncPresetInUse()
+{
+    return rto->syncPresetActive && (syncPresetAvailable() || lastRecipe != 0);
+}
+
+bool syncPresetReapply()
+{
+    if (syncPresetAvailable()) {
+        syncPresetApply(true);
+        return true;
+    }
+    if (!rto->syncPresetActive)
+        return false;
+    switch (lastRecipe) {
+        case 1: syncPresetApplyOdvRecipe(); return true;
+        case 2: syncPresetApplyOdvRecipe60(); return true;
+        case 3: syncPresetApplyOdvRecipeTest(); return true;
+        default: return false;
+    }
 }
