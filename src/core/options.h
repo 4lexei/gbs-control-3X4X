@@ -114,7 +114,7 @@ struct userOptions
 struct runTimeOptions
 {
     uint32_t freqExtClockGen;
-    uint8_t consoleDetected; // v43: 1 = SNES / NES detected from the field rate (0 = anything else); v62: 2 = PC Engine; (after v107w) 3 = Dreamcast; (after v140i) 4 = GameCube (240p)
+    uint8_t consoleDetected; // v43: 1 = SNES / NES detected from the field rate (0 = anything else); v62: 2 = PC Engine; (after v107w) 3 = Dreamcast; (after v140i) 4 = GameCube (240p); (after v143) 5 = Saturn PAL (288p)
     uint8_t consoleIsMd;     // v107p: 1 = the field rate is one of the Mega Drive's (for the per-console picture memory)
     // v79: false from the moment a preset is loaded until the detection routine has run again on a stable signal. While it is
     // false the auto profile still holds the PREVIOUS console's value, so anything keyed on the profile (the colour preset,

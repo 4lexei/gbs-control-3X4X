@@ -144,7 +144,12 @@ static void requestInteger720(uint8_t mode)
         SerialM.println(F("\n720p x3 16:9: for a 16:9 screen, without switching it to 4:3. The whole picture, whole pixels, "
                           "with a black border at each side."));
     } else if (mode == 3) {
-        SerialM.println(F("\n720p x4 16:9: for a 16:9 screen. Ideal for the Super Game Boy. A 4:3-shaped zoom: 180 of the "
+        SerialM.println(integerIsSnesProfile() ? F("\n720p x4 16:9: for a 16:9 screen. Ideal for the Super Game Boy. A 4:3-shaped zoom: 180 of the "
+                          "224 lines, the top and bottom "
+                          "are cropped. Move the picture up and down to choose which part you see. "
+                          "If you see glitches or torn lines, step through Cycle SDRAM and SDRAM phase until they clear: the right pair depends on the board.")
+                                      // (after v145b) the Super Game Boy only means something with the SNES
+                                      : F("\n720p x4 16:9: for a 16:9 screen. A 4:3-shaped zoom: 180 of the "
                           "224 lines, the top and bottom "
                           "are cropped. Move the picture up and down to choose which part you see. "
                           "If you see glitches or torn lines, step through Cycle SDRAM and SDRAM phase until they clear: the right pair depends on the board."));
@@ -306,7 +311,7 @@ static void setPerfectHScale(uint16_t nativeWidth)
         // placement, so applyUserEdges() (inside integer1080Apply) read the border record of the width just left.
         rto->integer1080Centered = wanted;
         integer1080Apply(nativeWidth);
-        SerialM.print(F("[3x4x-v141] 1080p x"));
+        SerialM.print(F("[3x4x-v147c] 1080p x"));
         SerialM.print(uopt->integer1080 == 4 ? 5 : 4);
         SerialM.print(F(" for "));
         SerialM.print(nativeWidth);
@@ -318,7 +323,7 @@ static void setPerfectHScale(uint16_t nativeWidth)
         // [patch 960p] NTSC 1280x960: HScale 480 = 4.0 columns per 320 px pixel (5.0 for 256 px), vertical is already x4
         scaleHorizontalFine = false;
         bool ok960 = scaleHorizontalTo(480);
-        SerialM.print(F("[3x4x-v141] Perfect scale 960p for "));
+        SerialM.print(F("[3x4x-v147c] Perfect scale 960p for "));
         SerialM.print(nativeWidth);
         SerialM.print(F(" px: HScale "));
         SerialM.println(GBS::VDS_HSCALE::read());
@@ -347,7 +352,7 @@ static void setPerfectHScale(uint16_t nativeWidth)
         moveCanvasHorizontal(true); // final 1-unit nudge right
         scaleHorizontalFine = false;
     }
-    SerialM.print(F("[3x4x-v141] Perfect scale for "));
+    SerialM.print(F("[3x4x-v147c] Perfect scale for "));
     SerialM.print(nativeWidth);
     SerialM.print(F(" px: HScale "));
     SerialM.print(GBS::VDS_HSCALE::read());
@@ -394,11 +399,11 @@ static void setLinesMode(uint8_t m)
     const uint8_t avail = linesAvailability();
     const uint8_t slot = memSettingIndex();
     if (avail == 0 || slot >= 16) {
-        SerialM.println(F("[3x4x-v141] lines: not available in this mode"));
+        SerialM.println(F("[3x4x-v147c] lines: not available in this mode"));
         return;
     }
     if (m == 2 && !(avail & 2)) {
-        SerialM.println(F("[3x4x-v141] lines: DOLOR is not measured for this mode / console"));
+        SerialM.println(F("[3x4x-v147c] lines: DOLOR is not measured for this mode / console"));
         return;
     }
     const bool wasDolor = linesDolorActive();
@@ -493,7 +498,7 @@ static void fingerprintReport()
     snprintf(std, sizeof(std), "%s%s%s%s",
              GBS::STATUS_IF_INP_NTSC_INT::read() ? "Ni" : "", GBS::STATUS_IF_INP_NTSC_PRG::read() ? "Np" : "",
              GBS::STATUS_IF_INP_PAL_INT::read() ? "Pi" : "", GBS::STATUS_IF_INP_PAL_PRG::read() ? "Pp" : "");
-    SM_PRINTF("[3x4x-v141] huella: fr=%.4f vt=%u ht=%u hs=%u hsr=%.1f odd=%u/%u/%u "
+    SM_PRINTF("[3x4x-v147c] huella: fr=%.4f vt=%u ht=%u hs=%u hsr=%.1f odd=%u/%u/%u "
                    "hp=%u vp=%u std=%s pol=%u%u csync=%u sog=%u/%u coast=%u/%u\n",
                    fr, vtM, htM, hsM, hsr, vtO, htO, hsO,
                    (unsigned)GBS::HPERIOD_IF::read(), (unsigned)GBS::VPERIOD_IF::read(), std[0] ? std : "-",
@@ -534,7 +539,7 @@ static void fingerprintReport()
         const float eqLines = (float)nEq * (float)vtM / n2, wideLines = (float)nWide * (float)vtM / n2;
         const float eqLen = nEq ? (float)sumEq * 10000.0f / nEq / htM : 0.0f;
         const float wideLen = nWide ? (float)sumWide * 10000.0f / nWide / htM : 0.0f;
-        SM_PRINTF("[3x4x-v141] huella vertical: eq=%.1f lin (%.0f) ancho=%.1f lin (%.0f) muestras %u/%u/%u\n",
+        SM_PRINTF("[3x4x-v147c] huella vertical: eq=%.1f lin (%.0f) ancho=%.1f lin (%.0f) muestras %u/%u/%u\n",
                   eqLines, eqLen, wideLines, wideLen, (unsigned)nEq, (unsigned)nWide, (unsigned)n2);
     }
 }
@@ -547,12 +552,12 @@ static void nudgeMemVertical(int8_t d)
     int16_t st = (int16_t)GBS::VDS_VB_ST::read() + d;
     int16_t sp = (int16_t)GBS::VDS_VB_SP::read() + d;
     if (st < 1 || sp < 1 || st > vt - 2 || sp > vt - 2) {
-        SerialM.println(F("[3x4x-v141] memory window: at the limit"));
+        SerialM.println(F("[3x4x-v147c] memory window: at the limit"));
         return;
     }
     GBS::VDS_VB_ST::write((uint16_t)st);
     GBS::VDS_VB_SP::write((uint16_t)sp);
-    SerialM.print(F("[3x4x-v141] memory window (vertical) "));
+    SerialM.print(F("[3x4x-v147c] memory window (vertical) "));
     SerialM.print(st);
     SerialM.print('/');
     SerialM.println(sp);
@@ -589,7 +594,7 @@ static void setSizeStepDirect(uint8_t step)
 {
     if (rto->presetID == 0x13 || rto->presetID == 0x15) {
         if (rto->presetID == 0x13 && (uopt->integer720 == 1 || uopt->integer720 == 2)) {
-            SerialM.println(F("[3x4x-v141] this mode has two sizes only"));
+            SerialM.println(F("[3x4x-v147c] this mode has two sizes only"));
             return;
         }
         uopt->sizeStep = step & 3;
@@ -660,7 +665,7 @@ static void cycleFill()
             rto->integer1080Centered = 1;
         }
         integer720Apply(rto->integer1080Centered == 2 ? 256 : 320);
-        SerialM.print(F("[3x4x-v141] fill: "));
+        SerialM.print(F("[3x4x-v147c] fill: "));
         SerialM.println(next == 0 ? F("256 px picture") : (next == 1 ? F("320 px picture") : F("wide (1280 px, whole screen width of the 720p)")));
         return;
     }
@@ -673,10 +678,10 @@ static void cycleFill()
             scaleHorizontalFine = false;
             rto->integer1080Centered = 1; // (after v123i) before the placement: its border record
             integer1080Apply(320);
-            SerialM.println(F("[3x4x-v141] fill: wide (1920 px, ESTIMATE: adjust with move / border buttons)"));
+            SerialM.println(F("[3x4x-v147c] fill: wide (1920 px, ESTIMATE: adjust with move / border buttons)"));
         } else {
             setPerfectHScale(next == 0 ? 256 : 320); // also clears the wide state
-            SerialM.println(next == 0 ? F("[3x4x-v141] fill: 256 px picture") : F("[3x4x-v141] fill: 320 px picture"));
+            SerialM.println(next == 0 ? F("[3x4x-v147c] fill: 256 px picture") : F("[3x4x-v147c] fill: 320 px picture"));
         }
         return;
     }
@@ -1068,7 +1073,7 @@ void handleType2Command(char argument)
                                                (GBS::MEM_FBK_CLK_DLYCELL_SEL::read() << 2) | (GBS::MEM_PAD_CLK_INVERT::read() << 3));
                         memSettingsSave(); // (after v120c) per console
                         saveUserPrefs();
-                        SerialM.print(F("[3x4x-v141] SDRAM clock saved: "));
+                        SerialM.print(F("[3x4x-v147c] SDRAM clock saved: "));
                         SerialM.print(memClockMhzFor(PLL_MS));
                         SerialM.println(F(" MHz"));
                     }
@@ -1414,14 +1419,14 @@ void handleType2Command(char argument)
             }
             setAndUpdateSogLevel(rto->currentLevelSOG);
             optimizePhaseSP();
-            SerialM.print(F("[3x4x-v141] SOG level "));
+            SerialM.print(F("[3x4x-v147c] SOG level "));
             SerialM.print(rto->currentLevelSOG);
             SerialM.print(F(" (phase "));
             SerialM.print(rto->phaseSP);
             SerialM.println(F(")"));
         } break;
         case '\x09': // v63: sync state in one line, to compare settings on a source that will not lock
-            SerialM.print(F("[3x4x-v141] sync: SOG level "));
+            SerialM.print(F("[3x4x-v147c] sync: SOG level "));
             SerialM.print(rto->currentLevelSOG);
             SerialM.print(F(", SOG mode "));
             SerialM.print(GBS::SP_SOG_MODE::read());
@@ -1466,7 +1471,7 @@ void handleType2Command(char argument)
             uopt->autoRetrySync = 0; // keep this one: stop the hands-free attempts
             if (rto->syncWatcherEnabled) {
                 rto->syncWatcherEnabled = false; // v67: and keep the picture that was just captured
-                SerialM.println(F("[3x4x-v141] sync watcher paused: the captured picture stays"));
+                SerialM.println(F("[3x4x-v147c] sync watcher paused: the captured picture stays"));
             }
             break;
         case '\x0e': // v66: write the saved sync state again
@@ -1483,11 +1488,11 @@ void handleType2Command(char argument)
             if (uopt->autoRetrySync && uopt->autoLockSync == 0) {
                 uopt->autoLockSync = 1; // pointless without the auto-lock, so arm it at the first point
                 saveUserPrefs();
-                SerialM.println(F("[3x4x-v141] auto-retry ON (the auto-lock was off, set to 2 stable reads)"));
+                SerialM.println(F("[3x4x-v147c] auto-retry ON (the auto-lock was off, set to 2 stable reads)"));
             } else {
                 SerialM.println(uopt->autoRetrySync
-                    ? F("[3x4x-v141] auto-retry ON: a locked state is let go after ~3.5 s and the next attempt starts by itself. Watch, and press capture when the picture looks right")
-                    : F("[3x4x-v141] auto-retry OFF"));
+                    ? F("[3x4x-v147c] auto-retry ON: a locked state is let go after ~3.5 s and the next attempt starts by itself. Watch, and press capture when the picture looks right")
+                    : F("[3x4x-v147c] auto-retry OFF"));
             }
             break;
         case '\x0b': { // v64: auto-lock point: off -> 2 -> 10 -> 30 -> 62 stable reads
@@ -1495,9 +1500,9 @@ void handleType2Command(char argument)
             saveUserPrefs();
             static const uint8_t lockPoints[4] = {2, 10, 30, 62};
             if (uopt->autoLockSync == 0) {
-                SerialM.println(F("[3x4x-v141] auto-lock OFF"));
+                SerialM.println(F("[3x4x-v147c] auto-lock OFF"));
             } else {
-                SerialM.print(F("[3x4x-v141] auto-lock at "));
+                SerialM.print(F("[3x4x-v147c] auto-lock at "));
                 SerialM.print(lockPoints[uopt->autoLockSync - 1]);
                 SerialM.println(F(" stable reads (the later the point, the more of the normal setup has run; the earlier, the easier to reach on a source that barely holds)"));
             }
@@ -1506,8 +1511,8 @@ void handleType2Command(char argument)
             uopt->tolerantSync = uopt->tolerantSync ? 0 : 1;
             saveUserPrefs();
             SerialM.println(uopt->tolerantSync
-                ? F("[3x4x-v141] tolerant sync ON: short dropouts (under ~0.9 s) only freeze the picture, the preset is kept and the recovery steps (SOG bump, coast, freeze / unfreeze) are held back")
-                : F("[3x4x-v141] tolerant sync OFF (stock behaviour)"));
+                ? F("[3x4x-v147c] tolerant sync ON: short dropouts (under ~0.9 s) only freeze the picture, the preset is kept and the recovery steps (SOG bump, coast, freeze / unfreeze) are held back")
+                : F("[3x4x-v147c] tolerant sync OFF (stock behaviour)"));
             break;
         case '\x02':
             requestIntegerLow(1); // v62: 960p x4
@@ -1559,7 +1564,7 @@ void handleType2Command(char argument)
         // middle. Two things to try live, from Developer: a reset of the picture memory, and moving the FTL's target phase.
         case '\xaa': // web code 82
             ResetSDRAM();
-            SerialM.println(F("[3x4x-v141] picture memory reset (ResetSDRAM)"));
+            SerialM.println(F("[3x4x-v147c] picture memory reset (ResetSDRAM)"));
             break;
         // (after v111h) 2026-11-21: the gain the board found is what gets kept, per console
         case '\xad': // web code 85: guardar esta ganancia (and lock it)
@@ -1572,14 +1577,14 @@ void handleType2Command(char argument)
             uopt->hProtectForce = uopt->hProtectForce ? 0 : 1;
             GBS::SP_H_PROTECT::write(uopt->hProtectForce ? 1 : 0);
             saveUserPrefs();
-            SerialM.println(uopt->hProtectForce ? F("[3x4x-v141] ignore false sync pulses: ON (H protect held on)")
-                                                : F("[3x4x-v141] ignore false sync pulses: OFF (as the firmware always did)"));
+            SerialM.println(uopt->hProtectForce ? F("[3x4x-v147c] ignore false sync pulses: ON (H protect held on)")
+                                                : F("[3x4x-v147c] ignore false sync pulses: OFF (as the firmware always did)"));
             break;
         case '\xb9': // (after v127i) web code 97: force the NTSC presets with a PAL 50 Hz input (output 60 Hz, frames repeat)
             uopt->PalForce60 = uopt->PalForce60 ? 0 : 1;
             saveUserPrefs();
-            SerialM.println(uopt->PalForce60 ? F("[3x4x-v141] force NTSC presets: ON (PAL 50 Hz input loads the NTSC preset)")
-                                              : F("[3x4x-v141] force NTSC presets: OFF"));
+            SerialM.println(uopt->PalForce60 ? F("[3x4x-v147c] force NTSC presets: ON (PAL 50 Hz input loads the NTSC preset)")
+                                              : F("[3x4x-v147c] force NTSC presets: OFF"));
             if (rto->videoStandardInput >= 1 && rto->videoStandardInput <= 4)
                 applyPresets(rto->videoStandardInput);
             break;
@@ -1595,6 +1600,21 @@ void handleType2Command(char argument)
             break;
         case '\xb0': // (after v124d) web code 88: PC Engine 320 px, whole pixels (720p x3)
         case '\xb1': // (after v124d) web code 89: PC Engine 352 px, whole pixels (720p x3)
+            // (after v144) the Saturn's 320 / 352 px buttons, in every mode it has: the placement of each width (and its ADC
+            // clock); a 352 mode not measured yet keeps the 320 values
+            if (settingsProfile() == CONSOLE_PROFILE_SATURN && (rto->integer720Active || rto->integer1080Active)) {
+                rto->integer1080Centered = (argument == '\xb0') ? 3 : 4;
+                saturnWidth = rto->integer1080Centered; // (after v145b) kept through mode changes
+                if (rto->integer1080Active)
+                    integer1080Apply(320);
+                else {
+                    uopt->integer720Fill = 0;
+                    integer720Apply(320);
+                }
+                rto->integer720ReapplyAt = millis() + 700;
+                SerialM.println(argument == '\xb0' ? F("[3x4x-v147c] Saturn: 320 px") : F("[3x4x-v147c] Saturn: 352 px"));
+                break;
+            }
             // (after v124e) also 1080p x4 (16:9 and 4:3) and 1080p x5 16:9, measured on 2026-11-23
             if (integerIsPceProfile() && rto->integer1080Active && (rto->presetID == 0x05 || rto->presetID == 0x15) &&
                 (uopt->integer1080 == 3 || (uopt->integer1080 == 4 && !uopt->integer1080Tv43))) {
@@ -1603,20 +1623,20 @@ void handleType2Command(char argument)
                 rto->integer1080Centered = (argument == '\xb0') ? 3 : 4; // before the placement: its border record
                 integer1080Apply(320); // 320: the normal ADC clock (narrowWanted only lowers it for 256)
                 rto->integer720ReapplyAt = millis() + 700; // (after v130d) the second pass, as every other width button has (see cycleFill)
-                SerialM.println(argument == '\xb0' ? F("[3x4x-v141] 1080p placed for PC Engine 320 px games (whole pixels)")
-                                                   : F("[3x4x-v141] 1080p placed for PC Engine 352 px games (whole pixels)"));
+                SerialM.println(argument == '\xb0' ? F("[3x4x-v147c] 1080p placed for PC Engine 320 px games (whole pixels)")
+                                                   : F("[3x4x-v147c] 1080p placed for PC Engine 352 px games (whole pixels)"));
                 break;
             }
             if (!rto->integer720Active || !integerIsPceProfile() || !(uopt->integer720 == 1 || uopt->integer720 == 4)) {
-                SerialM.println(F("[3x4x-v141] 320 / 352 px: PC Engine in 720p x3, 1080p x4 and 1080p x5 16:9 only"));
+                SerialM.println(F("[3x4x-v147c] 320 / 352 px: PC Engine in 720p x3, 1080p x4 and 1080p x5 16:9 only"));
                 break;
             }
             uopt->integer720Fill = 0;
             rto->integer1080Centered = (argument == '\xb0') ? 3 : 4; // before the placement: its border record
             integer720Apply(320);
             rto->integer720ReapplyAt = millis() + 700; // (after v130d) the second pass: the SDRAM reset of the memory step undid the first one
-            SerialM.println(argument == '\xb0' ? F("[3x4x-v141] 720p x3 placed for PC Engine 320 px games (whole pixels)")
-                                               : F("[3x4x-v141] 720p x3 placed for PC Engine 352 px games (whole pixels)"));
+            SerialM.println(argument == '\xb0' ? F("[3x4x-v147c] 720p x3 placed for PC Engine 320 px games (whole pixels)")
+                                               : F("[3x4x-v147c] 720p x3 placed for PC Engine 352 px games (whole pixels)"));
             break;
         case '\xaf': // (after v120c) web code 87: memoria de fábrica, 2026-11-21
             memSettingsResetMode();
@@ -1626,7 +1646,7 @@ void handleType2Command(char argument)
             g_ftlTargetPhase = (int16_t)(g_ftlTargetPhase + (argument == '\xac' ? 15 : -15));
             if (g_ftlTargetPhase < 0) g_ftlTargetPhase += 360;
             if (g_ftlTargetPhase >= 360) g_ftlTargetPhase -= 360;
-            SM_PRINTF("[3x4x-v141] FTL target phase: %d degrees (stock 90; not saved)\n", (int)g_ftlTargetPhase);
+            SM_PRINTF("[3x4x-v147c] FTL target phase: %d degrees (stock 90; not saved)\n", (int)g_ftlTargetPhase);
             break;
         case '\xa3': // (after v108e) «Otras» (web code 75)
             setConsoleProfileDirect(CONSOLE_PROFILE_OTHERS);
@@ -1670,10 +1690,10 @@ void handleType2Command(char argument)
                 integer1080Apply(w);
                 rto->integer720ReapplyAt = millis() + 700; // the second pass, as after a width change
                 saveUserPrefs();
-                SerialM.println(uopt->integer1080Tv43 ? F("[3x4x-v141] 1080p: 4:3 (switch the TV to 4:3 with its remote)")
-                                                      : F("[3x4x-v141] 1080p: 16:9")); // (after v123e) not only the MD's x4 now
+                SerialM.println(uopt->integer1080Tv43 ? F("[3x4x-v147c] 1080p: 4:3 (switch the TV to 4:3 with its remote)")
+                                                      : F("[3x4x-v147c] 1080p: 16:9")); // (after v123e) not only the MD's x4 now
             } else {
-                SerialM.println(F("[3x4x-v141] 4:3 / 16:9 in 1080p: only for the Dreamcast in 480i / 576i and the Mega Drive in 1080p x4"));
+                SerialM.println(F("[3x4x-v147c] 4:3 / 16:9 in 1080p: only for the Dreamcast in 480i / 576i and the Mega Drive in 1080p x4"));
             }
             break;
         case '\x92': // (after v107v) colour and filters of the active console to /colorexp.txt (web code 58)
@@ -1723,11 +1743,11 @@ void handleType2Command(char argument)
             break;
         case '\x1f': { // v107c: undo the manual nudges, by placing the mode again from its stored values
             if (rto->isCustomPreset || rto->outModeHdBypass) {
-                SerialM.println(F("[3x4x-v141] undo: not in a custom preset or bypass"));
+                SerialM.println(F("[3x4x-v147c] undo: not in a custom preset or bypass"));
                 break;
             }
             if (!rto->integer720Active && !rto->integer1080Active) {
-                SerialM.println(F("[3x4x-v141] undo: only in the whole-pixel modes"));
+                SerialM.println(F("[3x4x-v147c] undo: only in the whole-pixel modes"));
                 break;
             }
             // (after v107q) 2026-11-13: deshacer is literally going back to the firmware's values, the edge
@@ -1735,13 +1755,13 @@ void handleType2Command(char argument)
             // original" button: this is it.
             edgesResetMode();
             integerProfileRefresh();
-            SerialM.println(F("[3x4x-v141] back to the saved placement of this mode"));
+            SerialM.println(F("[3x4x-v147c] back to the saved placement of this mode"));
             break;
         }
         case '\x1e': { // v103: the PAL 720p x5 oversampling experiment. v107h: removed (it corrupted the picture); the
                         // code is kept unreachable so it can be brought back, and a stored "on" is cleared at boot
             uopt->x5Oversample = 0;
-            SerialM.println(F("[3x4x-v141] the x5 oversampling experiment has been removed"));
+            SerialM.println(F("[3x4x-v147c] the x5 oversampling experiment has been removed"));
             break;
         }
         case '\x1d': { // v84: cycle the SDRAM clock phase, 0..15. v88: stored in the slot of the mode on screen
@@ -1770,7 +1790,7 @@ void handleType2Command(char argument)
             scanlinesAfterSdramReset(); // v92
             memSettingsSave(); // (after v120c) per console, so the other consoles are left alone
             saveUserPrefs();
-            SerialM.print(F("[3x4x-v141] SDRAM clock phase "));
+            SerialM.print(F("[3x4x-v147c] SDRAM clock phase "));
             SerialM.print(next);
             SerialM.print(F("/15 for "));
             SerialM.print(memModeName());

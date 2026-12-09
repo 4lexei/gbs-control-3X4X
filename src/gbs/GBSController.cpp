@@ -404,7 +404,7 @@ static void writeProgramArray720Pal()
     const uint16_t md = X5_OVERSAMPLE_MD;
     table[338] = md & 0xff;
     table[339] = (table[339] & 0xf0) | ((md >> 8) & 0x0f);
-    SerialM.print(F("[3x4x-v141] 720p x5 PAL EXPERIMENT: PLLAD_MD raised "));
+    SerialM.print(F("[3x4x-v147c] 720p x5 PAL EXPERIMENT: PLLAD_MD raised "));
     SerialM.print(X5_STOCK_MD);
     SerialM.print(F(" -> "));
     SerialM.print(md);
@@ -601,7 +601,7 @@ void applyPresets(uint8_t result)
     if (result == 1 || result == 3 || result == 8 || result == 9 || result == 14) {
         // NTSC input
         if (!ours && (uopt->integer1080 || uopt->integer720 || uopt->integerLow))
-            SerialM.println(F("[3x4x-v141] not a 15 kHz source: Rama's preset for this resolution, not ours"));
+            SerialM.println(F("[3x4x-v147c] not a 15 kHz source: Rama's preset for this resolution, not ours"));
         if (uopt->presetPreference == 0) {
             writeProgramArrayNew(ntsc_240p, false);
             if (uopt->integerLow == 1 && ours) // v62: 960p x4 (the stock table, only the scaling and the windows change)
@@ -1398,7 +1398,7 @@ void doPostPresetLoadSteps()
     // peaking, white balance and, since v72, the ADC black level). Writing the console profile's colour preset over it threw
     // that away, so a slot tuned for one game came back wearing the console's colours. His own slot wins.
     if (rto->isCustomPreset) {
-        SerialM.println(F("[3x4x-v141] custom preset: its own colours kept, the console colour preset is not applied"));
+        SerialM.println(F("[3x4x-v147c] custom preset: its own colours kept, the console colour preset is not applied"));
     } else if (uopt->consoleProfile == 0 && !rto->consoleDetectIsFresh) {
         // v79: auto profile and the detection has not run yet on this source, so it still names whatever was connected
         // before. Applying a colour preset now would write the previous console's picture; the detection routine applies it
@@ -1570,13 +1570,15 @@ void doPostPresetLoadSteps()
         // (1080p x4 16:9 / 4:3 and 1080p x5 16:9; they run on the normal clock, so the 320 placement)
         {
             const uint8_t mid = consoleModePendingMid();
+            if (mid && settingsProfile() == CONSOLE_PROFILE_SATURN)
+                saturnWidth = mid; // (after v145b) the width this Saturn was last used in
             if (mid && integerIsPceProfile() && (uopt->integer1080 == 3 || !uopt->integer1080Tv43)) {
                 rto->integer1080Centered = mid;
                 w256 = false;
             }
         }
         integer1080Apply(w256 ? 256 : 320);
-        SerialM.print(F("[3x4x-v141] 1080p x"));
+        SerialM.print(F("[3x4x-v147c] 1080p x"));
         SerialM.print(uopt->integer1080 == 4 ? 5 : 4);
         // v88: in PAL the placement comes from uopt->sizeStep, not from this nativeWidth argument, so saying "256 px sources"
         // here described a variable that has nothing to do with what was written. Name the step instead.
