@@ -758,8 +758,26 @@ void setup()
     }
 }
 
+// (after v144) the longest gap between two passes of the main loop in the last 10 s, for the web diagnostics: a long one
+// starves the Wi-Fi
+uint16_t loopMaxMs = 0;
+
 void loop()
 {
+    {
+        static unsigned long lastPass = millis(), windowStart = millis();
+        static uint16_t windowMax = 0;
+        const unsigned long now = millis();
+        const unsigned long gap = now - lastPass;
+        lastPass = now;
+        if (gap > windowMax)
+            windowMax = gap > 65535UL ? 65535 : (uint16_t)gap;
+        if (now - windowStart >= 10000UL) {
+            loopMaxMs = windowMax;
+            windowMax = 0;
+            windowStart = now;
+        }
+    }
     static uint8_t readout = 0;
     static uint8_t segmentCurrent = 255;
     static uint8_t registerCurrent = 255;
@@ -796,15 +814,18 @@ void loop()
 
     handleWiFi(0); // WiFi + OTA + WS + MDNS, checks for server enabled + started
 
-    integer720ReapplyTick(); // v50
-    edgesTick();             // (after v107q) the user's edges, kept 30 s after the last press (15 s before v123j)
-    prefsTick();             // (after v123j) the preferences, written 30 s after the last change
-    consoleModeTick();       // (after v107v) the last mode of each console
-
+    // (after v143b) the upload check comes BEFORE the ticks: they write the chip and the file system (edges, preferences, mode
+    // of each console), and a write to flash in the middle of a firmware upload stalls the Wi-Fi long enough to drop the
+    // upload (it failed at 62 % every time). Everything pending is flushed when the upload starts and again before the restart.
     if (webUpdateBusy()) {
         yield(); // [patch web-update] firmware upload running: leave the CPU to the network stack
         return;
     }
+
+    integer720ReapplyTick(); // v50
+    edgesTick();             // (after v107q) the user's edges, kept 30 s after the last press (15 s before v123j)
+    prefsTick();             // (after v123j) the preferences, written 30 s after the last change
+    consoleModeTick();       // (after v107v) the last mode of each console
 
     // is there a command from Terminal or web ui?
     // Serial takes precedence
@@ -1781,8 +1802,15 @@ void loop()
     }
 
     // information mode
+    // (after v141) at most one line a second: printed on every pass of the loop, the lines filled the web log faster than
+    // it could send them, the free memory fell (12 KB) and the second press of the button, the one that stops it, did not
+    // get through
     if (rto->printInfos == true) {
-        printInfo();
+        static unsigned long lastInfo = 0;
+        if (millis() - lastInfo >= 1000) {
+            lastInfo = millis();
+            printInfo();
+        }
     }
 
     //uint16_t testbus = GBS::TEST_BUS::read() & 0x0fff;
