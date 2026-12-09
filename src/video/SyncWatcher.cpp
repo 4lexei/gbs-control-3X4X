@@ -13,6 +13,7 @@
 #include "../video/VideoScaling.h"
 #include "../video/Scanlines.h"
 #include "SyncPresets.h"
+#include "Integer1080.h" // (after v145b) settingsProfile() for the storm rule
 #include "../video/Deinterlacing.h"
 #include "../clock/Si5351Manager.h"
 #include "../wifi/WiFiManager.h"
@@ -314,7 +315,7 @@ void syncFinishSetup()
             }
             GBS::TEST_BUS_SEL::write(debugRegBackup);
             GBS::PAD_BOUT_EN::write(debugPinBackup);
-            SerialM.println(F("[3x4x-v141] auto gain: one pass while locking"));
+            SerialM.println(F("[3x4x-v147c] auto gain: one pass while locking"));
         }
     }
 }
@@ -327,7 +328,7 @@ void syncAutoLockRearm()
     rto->clampPositionIsSet = false;
     rto->continousStableCounter = 0;
     autoLockGraceUntil = millis() + 1200;
-    SerialM.println(F("[3x4x-v141] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
+    SerialM.println(F("[3x4x-v147c] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
 }
 
 // v66: hands-free attempts. While auto-retry is on, a locked state is let go again after a few seconds so the next
@@ -343,7 +344,7 @@ void syncAutoRetryTick()
     autoRetryAt = 0;
     rto->syncWatcherEnabled = true;
     syncAutoLockRearm();
-    SerialM.println(F("[3x4x-v141] auto-retry: next attempt"));
+    SerialM.println(F("[3x4x-v147c] auto-retry: next attempt"));
 }
 
 void runSyncWatcher()
@@ -392,11 +393,19 @@ void runSyncWatcher()
             stormCount++;
             // with nothing in force, the recipe of the «receta de prueba» button is the one written: the 60 Hz recipe with
             // pre/post coast 9/9, the best one so far (it locks at the first try with the GameCube and the PC Engine)
-            if (stormCount >= 4 && (stormCooldown == 0 || millis() - stormCooldown > 15000UL)) {
+            // (after v145b) ONLY THE CONSOLES THAT CAN GO THROUGH THE ODV, the ones with no RGB of their own: PC Engine,
+            // GameCube, NES, Nintendo 64, and the unknown / «Others» profile. A console with RGB (Saturn, Mega Drive, SNES,
+            // Dreamcast...) never goes through the ODV: its short losses (mode changes, menus switching resolution) are its
+            // own and nothing is written
+            const uint8_t sp = settingsProfile();
+            const bool odvCapable = sp == 0 || sp == 3 || sp == CONSOLE_PROFILE_GAMECUBE || sp == CONSOLE_PROFILE_OTHERS ||
+                                    strcmp(consoleProfileName(sp), "NES") == 0 || strcmp(consoleProfileName(sp), "Nintendo 64") == 0;
+            if (stormCount >= 4 && odvCapable && (stormCooldown == 0 || millis() - stormCooldown > 15000UL)) {
                 stormCount = 0;
                 stormCooldown = millis();
                 reloadPending = false;
-                SerialM.println(F("[3x4x-v141] sync jumping (4 losses in 15 s): writing the sync"));
+                SerialM.println(F("[3x4x-v147c] sync jumping (4 losses in 15 s): writing the sync"));
+                // the saved state, or with nothing saved the recipe of the «receta de prueba» button (only ODV consoles get here)
                 if (!syncPresetReapply())
                     syncPresetApplyOdvRecipeTest();
             }
@@ -411,7 +420,7 @@ void runSyncWatcher()
             } else if (millis() - stableSince > 1500) {
                 reloadPending = false;
                 syncPresetReapply();
-                SerialM.println(F("[3x4x-v141] sync lost and back: the sync in force written again"));
+                SerialM.println(F("[3x4x-v147c] sync lost and back: the sync in force written again"));
             }
         }
     }
@@ -939,7 +948,7 @@ void runSyncWatcher()
                 if (uopt->autoRetrySync) {
                     autoRetryAt = millis() + 3500; // v66: hands-free attempts, so only watching and capturing is left
                 }
-                SerialM.print(F("[3x4x-v141] auto-lock: sync watcher paused at "));
+                SerialM.print(F("[3x4x-v147c] auto-lock: sync watcher paused at "));
                 SerialM.print(want);
                 SerialM.println(F(" stable reads (the watcher kept quiet while counting). Press SyncWatcher to try again from a clean state; nothing is detected while it is paused"));
             }
@@ -983,7 +992,7 @@ void runSyncWatcher()
                                 }
                                 enableMotionAdaptDeinterlace();
                                 // (after v107y) say it when the firmware switches it by itself
-                                SerialM.print(F("[3x4x-v141] motion adaptive ON (vp "));
+                                SerialM.print(F("[3x4x-v147c] motion adaptive ON (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {
@@ -1005,7 +1014,7 @@ void runSyncWatcher()
                             if (uopt->deintMode == 0 && rto->motionAdaptiveDeinterlaceActive) {
                                 disableMotionAdaptDeinterlace();
                                 // (after v107y) and when it switches it off by itself
-                                SerialM.print(F("[3x4x-v141] motion adaptive OFF (vp "));
+                                SerialM.print(F("[3x4x-v147c] motion adaptive OFF (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {

@@ -32,8 +32,27 @@ static const String emptyWiFiPassword = "";
 static bool webUpdateRejected = false;
 // [patch web-update] set only after the new firmware was fully written and verified
 static bool webUpdateDone = false;
+// (after v144) Wi-Fi drops since the start and the reason of the last one, for the web diagnostics
+uint16_t wifiDropCount = 0;
+uint8_t wifiLastReason = 0;
 static bool webUpdateActive = false;
 static unsigned long webUpdateLastChunk = 0;
+// (after v143b) why the last web update failed, for the web (GET /update-why): the reason, the step and how far it got,
+// so nobody needs the USB port to see it. Kept in RAM until the next upload or restart.
+static char webUpdateWhy[120] = "";
+static size_t webUpdateBytes = 0;
+static void webUpdateFail(const char *step)
+{
+#ifdef ESP8266
+    const String e = Update.getErrorString();
+#else
+    const String e = String(Update.errorString());
+#endif
+    snprintf(webUpdateWhy, sizeof(webUpdateWhy), "%s | %s | %u bytes | heap %u", step, e.c_str(), (unsigned)webUpdateBytes,
+             (unsigned)ESP.getFreeHeap());
+    SerialM.print(F("Web update FAILED: "));
+    SerialM.println(webUpdateWhy);
+}
 
 bool webUpdateBusy()
 {
@@ -71,11 +90,15 @@ void startWebserver()
 
 #ifdef ESP8266
     disconnectedEventHandler = WiFi.onStationModeDisconnected([](const WiFiEventStationModeDisconnected &event) {
+        wifiDropCount++;
+        wifiLastReason = (uint8_t)event.reason;
         Serial.print(F("Station disconnected, reason: "));
         Serial.println(event.reason);
     });
 #else
     WiFi.onEvent([](WiFiEvent_t event, WiFiEventInfo_t info) {
+        wifiDropCount++;
+        wifiLastReason = (uint8_t)info.wifi_sta_disconnected.reason;
         Serial.print(F("Station disconnected, reason: "));
         Serial.println(info.wifi_sta_disconnected.reason);
     }, WiFiEvent_t::ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
@@ -426,6 +449,19 @@ void startWebserver()
                         "<input type='submit' value='Upload and update'></form></body></html>"));
     });
 
+    // (after v143b) the reason of the last failed upload, read by the web after a failure or a lost connection
+    server.on("/update-why", HTTP_GET, [](AsyncWebServerRequest *request) {
+        String r;
+        if (webUpdateWhy[0])
+            r = webUpdateWhy;
+        else if (webUpdateActive || webUpdateBytes)
+            r = String(F("no error recorded | ")) + (unsigned)webUpdateBytes + F(" bytes received | upload ") +
+                (webUpdateActive ? F("still open") : F("cut before the end"));
+        else
+            r = F("no upload since the last restart");
+        request->send(200, "text/plain", r);
+    });
+
     server.on(
         "/update", HTTP_POST,
         [](AsyncWebServerRequest *request) {
@@ -453,6 +489,8 @@ void startWebserver()
             if (!index) {
                 webUpdateRejected = false;
                 webUpdateDone = false;
+                webUpdateBytes = 0;
+                webUpdateWhy[0] = '\0';
                 webUpdateActive = true;
 #ifdef ESP8266
                 WiFi.setSleepMode(WIFI_NONE_SLEEP);
@@ -463,6 +501,7 @@ void startWebserver()
                 // a valid ESP image starts with 0xE9; refuse anything else before touching flash
                 if (len == 0 || data[0] != 0xE9) {
                     SerialM.println(F("Web update: not a firmware image, refused"));
+                    snprintf(webUpdateWhy, sizeof(webUpdateWhy), "not a firmware image (first byte 0x%02X)", len ? data[0] : 0);
                     webUpdateRejected = true; // mark as rejected
                     webUpdateActive = false;
                     return;
@@ -475,6 +514,7 @@ void startWebserver()
                 if (!Update.begin(UPDATE_SIZE_UNKNOWN)) {
 #endif
                     Update.printError(Serial);
+                    webUpdateFail("begin");
                     webUpdateRejected = true;
                     webUpdateActive = false;
                     return;
@@ -484,8 +524,10 @@ void startWebserver()
                 return; // rejected earlier
             }
             if (len) {
+                webUpdateBytes += len;
                 if (Update.write(data, len) != len) {
                     Update.printError(Serial);
+                    webUpdateFail("write");
                     webUpdateRejected = true;
                     webUpdateActive = false;
                     return;
@@ -498,6 +540,7 @@ void startWebserver()
                     SerialM.println(F("Web update: done, restarting"));
                 } else {
                     Update.printError(Serial);
+                    webUpdateFail("end");
                 }
             }
         });

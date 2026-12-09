@@ -35,6 +35,7 @@ uint8_t activeConsoleProfile();
 #define CONSOLE_PROFILE_OTHERS 18
 #define CONSOLE_PROFILE_FIRST_EMPTY 4
 #define CONSOLE_PROFILE_GAMECUBE 16
+#define CONSOLE_PROFILE_SATURN 5 // (after v142) its PAL 50 Hz modes are measured
 #define CONSOLE_PROFILE_DREAMCAST 13 // (after v107w) the first one Auto can recognise (rto->consoleDetected 3)
 uint8_t settingsProfile();
 // (after v107z) THE DREAMCAST'S OWN MODES, the measurements of 2026-11-16 with the 240p Test Suite. What the Dreamcast is
@@ -55,6 +56,8 @@ bool sizeStepsTwoMd();
 // (after v107q) the user's edges, kept per mode 30 s after the last press (15 s before v123j)
 void edgesNote(uint8_t which, int16_t amount);
 void edgesTick();
+bool interlacedNow(); // (after v146b) 480i / 576i, for the status bar
+extern uint8_t saturnWidth; // (after v145b) 3 = 320 px, 4 = 352 px
 void edgesFlushNow();
 void edgesResetMode();
 void edgesDiscardPending();
