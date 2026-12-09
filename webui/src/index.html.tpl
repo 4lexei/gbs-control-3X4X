@@ -171,21 +171,22 @@
 
             <div class="gbs-card">
               <div class="gbs-card__label">Consola</div>
-              <div class="gbs-seg gbs-cons" id="workConsole">
+              <div class="gbs-grid3 gbs-cons-grid" id="workConsole"> <!-- (after v145b) separate buttons, as the output modes -->
                 <!-- (after v140b) Auto is a switch (ON / OFF): its click is handled in index.ts -->
-                <button gbs-message="42" gbs-message-type="img" class="gbs-seg__b" data-prof="auto">Auto OFF</button>
-                <button gbs-message="45" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="PC-Engine">PC-Engine</button>
-                <button gbs-message="43" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="MD">Mega Drive</button>
+                <button gbs-message="42" gbs-message-type="img" class="gbs-chip gbs-chip--flat" data-prof="auto">Auto OFF</button>
+                <button gbs-message="45" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="PC-Engine">PC-Engine</button>
+                <button gbs-message="43" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="MD">Mega Drive</button>
+                <!-- (after v143) the Saturn out of «Otras consolas»: its PAL modes are measured; next to the Mega Drive, the same family -->
+                <button gbs-message="61" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="Saturn">Saturn</button>
                 <!-- (after v108e) the Dreamcast out of «Otras consolas» now that it is measured -->
-                <button gbs-message="69" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="Dreamcast">Dreamcast</button>
-                <button gbs-message="44" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="SNES">SNES</button>
+                <button gbs-message="69" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="Dreamcast">Dreamcast</button>
+                <button gbs-message="44" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="SNES">SNES</button>
                 <!-- (after v140c) the GameCube out of «Otras consolas» too: it has its own modes now -->
-                <button gbs-message="72" gbs-message-type="img" gbs-click="normal" class="gbs-seg__b" data-prof="GameCube">GameCube</button>
+                <button gbs-message="72" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="GameCube">GameCube</button>
               </div>
               <button type="button" class="gbs-cons-more" id="workConsoleMore">Otras consolas ▸</button>
               <div class="gbs-grid3 gbs-cons-others" id="workConsoleOthers" hidden>
                 <button gbs-message="60" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="PlayStation">PlayStation</button>
-                <button gbs-message="61" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Saturn">Saturn</button>
                 <button gbs-message="62" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Nintendo 64">Nintendo 64</button>
                 <button gbs-message="63" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="NES">NES</button>
                 <button gbs-message="64" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Master System">Master System</button>
@@ -1425,7 +1426,7 @@
             <div class="gbs-card">
               <div class="gbs-card__label">Actualizar firmware</div>
               <div class="gbs-card__desc gbs-col__desc">Elige el archivo firmware.bin del proyecto compilado (.pio/build/gbsc/firmware.bin) y pulsa subir. No apagues el GBS hasta que termine.</div>
-              <div class="gbs-sys__ver">Versión de la web: <b>3x4x-v141</b></div>
+              <div class="gbs-sys__ver">Versión de la web: <b>3x4x-v147c</b></div>
               <label class="gbs-chip gbs-chip--flat gbs-sys__file"><span>elegir archivo</span><small gbs-update-filename>ninguno elegido</small><input type="file" accept=".bin" gbs-update-file /></label>
               <div class="gbs-sys__status" gbs-update-status></div>
               <div class="gbs-sys__bar" gbs-update-bar-wrap hidden><div gbs-update-bar></div></div>

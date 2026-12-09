@@ -177,6 +177,7 @@ const GBSControl = {
 // (after v111c) the last data line received (the firmware leaves it out while it does not change) and the free memory
 let lastDataLine = "";
 let lastFreeHeap = 0;
+let lastWifi = ""; // (after v144) Wi-Fi signal, drops and longest loop gap, for the diagnostics
 
 const checkWebSocketServer = () => {
   if (!GBSControl.isWsActive) {
@@ -276,6 +277,8 @@ const createWebSocket = () => {
         else if (lastDataLine) raw = `${raw.replace(/\n$/, "")}\n${lastDataLine}`;
         const fh = /^mem .* fh (\d+)/m.exec(raw);
         if (fh) lastFreeHeap = parseInt(fh[1], 10);
+        const wf = /^mem .* w (-?\d+) (\d+) (\d+) (\d+)/m.exec(raw); // (after v144)
+        if (wf) lastWifi = `señal ${wf[1]} dBm | cortes ${wf[2]} (último motivo ${wf[3]}) | bucle máx ${wf[4]} ms`;
         markActiveModes(raw); // v107e: the old buttons read the English text, before it is translated for the screen
         updateWorkScreen(raw);
       }
@@ -1298,7 +1301,7 @@ const WORK_DESC: Record<string, [string, string]> = {
     ""], // (after v124d) «Formato de tu pantalla» next to 4:3 / 16:9 already says it
   "720p x3 16:9": ["", // (after v107v) the "224 lines" sentence is not needed here
     ""], // (after v124d) «Formato de tu pantalla» next to 4:3 / 16:9 already says it
-  "720p x4 16:9": ["Recomendado para Super Game Boy y juegos con ventanas reducidas. Se ven 180 de las 224 líneas.", ""],
+  "720p x4 16:9": ["Recomendado para Super Game Boy y juegos con ventanas reducidas. Se ven 180 de las 224 líneas habituales.", ""],
   // (after v127f) 2026-11-25: no longer experimental, and no «Para una pantalla 16:9»
   "720p x5 16:9": ["Modo recomendado para jugar a Super Game Boy a pantalla completa.", ""],
   "1080p x4":     ["", // (after v107v) the "224 lines" sentence is not needed here
@@ -1311,7 +1314,7 @@ const WORK_DESC: Record<string, [string, string]> = {
 };
 // v107n: with any console other than the SNES the Super Game Boy means nothing, so x4 and x5 have their own sentence
 const WORK_DESC_OTHER: Record<string, [string, string]> = {
-  "720p x4 16:9": ["Recomendado para juegos con ventanas pequeñas. Se ven 180 de las 224 líneas.", ""],
+  "720p x4 16:9": ["Recomendado para juegos con ventanas pequeñas. Se ven 180 de las 224 líneas habituales.", ""],
   "720p x5 16:9": ["Experimental. Recomendado para juegos con ventanas muy pequeñas. Se ven 144 de las 224 líneas.", ""],
 };
 // v107n: the Líneas row (the texts). 1 is 240 with the Mega Drive and 239 with the SNES.
@@ -1370,6 +1373,8 @@ const WORK_WIDTH_MD320 = "Píxel cuadrado en juegos 320px de MD.";
 // (it was a yellow notice before)
 const WORK_WIDTH_PCE320 = "Píxel cuadrado en juegos de 320px, aunque nunca los jugamos tan anchos. Quizá prefieras el modo CRT.";
 const WORK_WIDTH_PCE352 = "Píxel cuadrado en juegos de 352px como R-Type, aunque nunca los jugamos tan anchos. Quizá prefieras el modo CRT.";
+const WORK_WIDTH_SAT320 = "Píxel cuadrado en juegos de 320 px."; // (after v145b) the Saturn's width buttons
+const WORK_WIDTH_SAT352 = "Píxel cuadrado en juegos de 352 px.";
 const WORK_WIDTH_PCE352_43 = "En el modo 720p 4:3 con píxel cuadrado no caben los juegos a 352, se pierden píxeles por los laterales. Nunca se jugaron con estas proporciones, usa el botón CRT.";
 // the width, by size step: 0 square (256 px), 1 CRT (320 px), 2 wide, 3 fill
 const WORK_WIDTH: string[] = [
@@ -1433,7 +1438,7 @@ const EMPTY_PROFILES = ["PlayStation", "Saturn", "Nintendo 64", "NES", "Master S
 // the profile in the bar: "profile MD", "profile auto SNES", "profile Neo Geo CD"
 // (after v108e) the profiles that keep only colour, filters, edges and last state: the Dreamcast is measured now (its button
 // is next to the Mega Drive's), and «Otras» is the choice for any console not in the list, with its own text
-const UNMEASURED = EMPTY_PROFILES.filter((n) => n !== "Dreamcast" && n !== "GameCube").concat(["Others"]); // (after v108f) the bar names it in English, «Otras» only on the screen
+const UNMEASURED = EMPTY_PROFILES.filter((n) => n !== "Dreamcast" && n !== "GameCube" && n !== "Saturn").concat(["Others"]); // (after v108f) the bar names it in English, «Otras» only on the screen
 const CONSOLE_DESC_OTHERS = "¿No encuentras tu consola? Usa esta opción: guarda el color, filtros, bordes y estados del último uso. Si la imagen no encaja, prueba los presets originales de Rama en la pestaña Modo. Facilitar tus mediciones y la huella de tu sistema ayudará a incluirla en el próximo firmware.";
 const barProfile = (text: string): { auto: boolean; name: string } | null => {
   const m = /profile (auto )?([^|\n]+)/.exec(text || "");
@@ -1513,10 +1518,11 @@ const translateStatus = (text: string) =>
     )
     // (after v124d) outside the Mega Drive the second width is the CRT button, so the bar says «CRT», as the
     // button does (the GBS still sends "320 px", which the buttons read)
-    .replace(/ \| 320 px$/m, (all: string) => (/profile (auto )?MD\b/.test(text) ? all : " | CRT"))
+    // (after v141) «(?= \| fine$|$)»: with the fine step on, the line ends in « | fine» and the CRT / 8:7 names were not put in
+    .replace(/ \| 320 px(?= \| fine$|$)/m, (all: string) => (/profile (auto )?MD\b/.test(text) ? all : " | CRT"))
     // (after v127f) on the SNES and the PC Engine the 256 button always reads «píxel cuadrado 8:7» on the second line
-    .replace(/ \| 256 px$/m, (all: string) => (/profile (auto )?(SNES|PC-Engine)\b/.test(text) ? " | " + "píxel cuadrado 8:7" : all))
-    .replace(/ \| (320|352) px whole(?= \| fine$|$)/m, " | $1 px") // (after v124d) the PC Engine's whole-pixel 320 / 352 px (after the CRT line)
+    .replace(/ \| 256 px(?= \| fine$|$)/m, (all: string) => (/profile (auto )?(SNES|PC-Engine)\b/.test(text) ? " | " + "píxel cuadrado 8:7" : all))
+    .replace(/ \| (320|352) px whole(?= \| (?:480i|576i)\b| \| fine$|$)/m, " | $1 px") // (after v146b) the Saturn's « | 480i» may follow // (after v124d) the PC Engine's whole-pixel 320 / 352 px (after the CRT line)
     .replace(/\| wide$/m, "| ancho")
     .replace(/ \| fine$/m, "") // (after v111f) the fine-step switch is not shown in the bar (the web still reads it)
     // (after v108e) the Dreamcast in 480i / 576i / VGA: no multiplier on its modes (2 and 1.5 lines), as on its buttons
@@ -1639,7 +1645,9 @@ const updateWorkScreen = (raw: string) => {
     // (after v108d) in 480i / 576i / VGA neither multiplier is real (2 and 1.5 lines), so plain «720p» / «1080p»
     if (m === "1080p x4") c.textContent = dcNow >= 3 && dcNow <= 5 ? "1080p" : "1080p x4";
     if (m === "720p x3") c.textContent = dcNow >= 3 && dcNow <= 5 ? "720p" : "720p x3";
-    if (m === "1080p x5") c.innerHTML = dcNow === 1 ? "<span>1080p x5</span><small>experimental</small>" : "1080p x5";
+    // (after v143c) and the Saturn PAL at 60 Hz in 4:3: its x5 4:3 is not clean yet
+    const satX5Exp = /Saturn PAL @60Hz/.test(raw) && /\| 4:3/.test(raw);
+    if (m === "1080p x5") c.innerHTML = dcNow === 1 || satX5Exp ? "<span>1080p x5</span><small>experimental</small>" : "1080p x5";
   });
   if (s.key !== work.lastKey) {
     work.lastKey = s.key;
@@ -1710,7 +1718,10 @@ const updateWorkScreen = (raw: string) => {
     // Mega Drive: its games are 320 px wide, so the 320 step is whole pixels there, and that already is the shape a CRT
     // gave it. Its own sentence, separate from every other console.
     const midPce = !!s.pce && ["720p x3 4:3", "720p x3 16:9", "1080p x4 16:9", "1080p x4 4:3", "1080p x5 16:9"].indexOf(s.key) >= 0;
+    const midSat = !!s.mode && /profile (auto )?Saturn\b/.test(raw);
     const w =
+      midSat && /\| 352 px whole\b/.test(raw) ? WORK_WIDTH_SAT352 :
+      midSat ? WORK_WIDTH_SAT320 :
       midPce && /\| 320 px whole\b/.test(raw) ? WORK_WIDTH_PCE320 :
       midPce && /\| 352 px whole\b/.test(raw) ? (s.key === "720p x3 4:3" ? WORK_WIDTH_PCE352_43 : WORK_WIDTH_PCE352) :
       s.step < 0 ? "" :
@@ -1752,7 +1763,7 @@ const updateWorkScreen = (raw: string) => {
     .map((n) => `<div class="gbs-note"><span class="gbs-note__ico">&#9650;</span><span>${n}</span></div>`)
     .join("");
   // v107j: the memory buttons say what the memory is set to, read from the fourth line of the status bar
-  const mem = /^mem (\d+) (\d+)(?: sl (\d+))?(?: fh \d+)?$/m.exec(raw); // (after v111c) "fh" = free memory
+  const mem = /^mem (\d+) (\d+)(?: sl (\d+))?(?: fh \d+)?(?: w .*)?$/m.exec(raw); // (after v111c) "fh" = free memory
   const memClock = document.getElementById("memClock");
   const memPhase = document.getElementById("memPhase");
   if (memClock) memClock.textContent = mem ? (mem[1] === "0" ? "stock" : `${mem[1]} MHz`) : "—"; // (after v107v) the word: "stock" (nobody would understand "realimentado")
@@ -1823,7 +1834,7 @@ const updateWorkScreen = (raw: string) => {
     if (consDesc)
       consDesc.textContent = bp && bp.name === "Others" ? CONSOLE_DESC_OTHERS : emptyInUse ? CONSOLE_DESC_EMPTY : CONSOLE_DESC;
     const autoBtn = cons.querySelector('[data-prof="auto"]');
-    const names: Record<string, string> = { MD: "Mega Drive", SNES: "SNES", "PC-Engine": "PC-Engine", GameCube: "GameCube" };
+    const names: Record<string, string> = { MD: "Mega Drive", SNES: "SNES", "PC-Engine": "PC-Engine", GameCube: "GameCube", Saturn: "Saturn" };
     // (after v140b) Auto is a switch: ON = the detection picks the profile (and the button says which), OFF = the console
     // chosen by hand. "data-now" is what a press while it is ON keeps as the hand choice, so the picture does not move
     if (autoBtn) {
@@ -1872,6 +1883,7 @@ const updateWorkScreen = (raw: string) => {
   // (after v107q) with no whole-pixel mode on (stock preset, nothing connected) there is no size to choose: the row goes
   const stepsRow = document.getElementById("workSteps");
   // (after v107z) the Dreamcast's modes have no sizes: each one is the measured picture for its signal
+  const satProf = /profile (auto )?Saturn\b/.test(raw); // (after v144) the Saturn: 320 / 352 px buttons instead of the size steps
   if (stepsRow) s.mode && !dcModes && !s.gc ? stepsRow.removeAttribute("hidden") : stepsRow.setAttribute("hidden", "");
   // (after v107r) the edge note, the text, in every whole-pixel mode (the stock preset has no edge to keep), and not in
   // DOLOR: a joke, nothing is kept there
@@ -1893,7 +1905,8 @@ const updateWorkScreen = (raw: string) => {
     const x5NoFill = n === 3 && oldFill && (s.pce || s.mode === "720p x5" || (!!s.snes && (s.mode === "720p x4" || s.mode === "1080p x4")) || s.key === "1080p x4 4:3" || s.key === "1080p x5 4:3" || (s.mode === "1080p x4" && s.md && !!s.aspect));
     // (after v127p) 2026-11-25: the SNES in 720p x4 has neither «ancho» nor «llenar» (256 and 320 only)
     const snes720x4 = !!s.snes && s.mode === "720p x4" && n >= 2;
-    const hide = snes720x4 || (n >= 2 && twoSizes) || (n === 2 && oldFill) || (n === 3 && s.steps === 3) || x5NoFill;
+    // (after v145) the Saturn keeps the row for its 320 / 352 px buttons, without the size steps
+    const hide = satProf || snes720x4 || (n >= 2 && twoSizes) || (n === 2 && oldFill) || (n === 3 && s.steps === 3) || x5NoFill;
     hide ? c.setAttribute("hidden", "") : c.removeAttribute("hidden");
     const st = twoSizes ? Math.min(s.step, 1) : s.steps === 3 ? Math.min(s.step, 2) : s.step;
     // (after v130g) PAL: the status keeps the size step next to the 320 / 352 px button, so the step button must not light with it
@@ -1907,7 +1920,7 @@ const updateWorkScreen = (raw: string) => {
   // (after v124d) the new buttons: PC Engine 320 / 352 px whole pixels, 720p x3 (4:3 and 16:9) only. The GBS names them
   // "320 px whole" / "352 px whole" in the bar (it reads «320 px» / «352 px») ("320 px" stays the CRT button).
   // (after v124e) and 1080p x4 (16:9 and 4:3) and 1080p x5 16:9, measured on 2026-11-23
-  const x3pce = !!s.pce && ["720p x3 4:3", "720p x3 16:9", "1080p x4 16:9", "1080p x4 4:3", "1080p x5 16:9"].indexOf(s.key) >= 0;
+  const x3pce = (!!s.mode && /profile (auto )?Saturn\b/.test(raw)) || !!s.pce && ["720p x3 4:3", "720p x3 16:9", "1080p x4 16:9", "1080p x4 4:3", "1080p x5 16:9"].indexOf(s.key) >= 0;
   const mid320 = /\| 320 px whole\b/.test(raw);
   const mid352 = /\| 352 px whole\b/.test(raw);
   const b320 = document.getElementById("workMid320");
@@ -2475,10 +2488,11 @@ const buildDiagnosticsText = (): string => {
   const log = GBSControl.ui.terminal.value;
   const tail = log.length > 6000 ? log.substring(log.length - 6000) : log;
   return [
-    "GBS-Control diagnostics (web UI 3x4x-v141)",
+    "GBS-Control diagnostics (web UI 3x4x-v147c)",
     new Date().toISOString(),
     "Status: " + (statusBar ? statusBar.textContent : "n/a"),
     "Free heap: " + (lastFreeHeap ? `${lastFreeHeap} bytes` : "n/a"), // (after v111c)
+    "Wi-Fi: " + (lastWifi || "n/a"), // (after v144)
     "----- log (video timings first requested) -----",
     tail,
   ].join("\n");
@@ -2622,7 +2636,7 @@ const exportProfile = () => {
         .then((files) => {
         const profile = {
             gbsProfile: 1,
-            firmware: "3x4x-v141",
+            firmware: "3x4x-v147c",
             name: meta.name,
             meta: {
                 presetID: meta.presetID,
@@ -3143,7 +3157,7 @@ const colorExport = () => {
           gbsAlert(`El perfil de ${name} no tiene nada guardado. Pulsa GUARDAR antes de exportar.`);
           return;
         }
-        const payload = { gbsColor: 1, firmware: "3x4x-v141", consola: name, perfil: slot, datos: data };
+        const payload = { gbsColor: 1, firmware: "3x4x-v147c", consola: name, perfil: slot, datos: data };
         downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }),
           `color-${COLOR_FILE_SLUGS[slot] || "consola"}.gbsc`);
       })
@@ -3309,14 +3323,28 @@ const initFirmwareUpdate = () => {
             status.textContent = ok
                 ? "Actualizado. El GBS se está reiniciando: recarga esta página en unos 20 segundos."
                 : "La actualización falló o el archivo no era válido. No se ha cambiado nada.";
+            if (!ok) updateWhy(status); // (after v143b) the GBS's own reason
         };
         xhr.onerror = () => {
             btn.disabled = false;
             status.textContent = "Se ha perdido la conexión. Si la subida había terminado, el GBS puede estar reiniciándose.";
+            updateWhy(status); // (after v143b) if the GBS is still up, what it saw
         };
         status.textContent = "Subiendo... 0%";
         xhr.send(data);
     });
+};
+// (after v143b) asks the GBS why the last firmware upload failed and adds it under the message, a few seconds later so a
+// dropped Wi-Fi has time to come back
+const updateWhy = (status: HTMLElement) => {
+  setTimeout(() => {
+    fetch(`http://${GBSControl.serverIP}/update-why`)
+      .then((r) => r.text())
+      .then((t) => {
+        status.textContent += ` Motivo que da el GBS: ${t}`;
+      })
+      .catch(() => {});
+  }, 4000);
 };
 const main = () => {
   const ip = location.hostname;
