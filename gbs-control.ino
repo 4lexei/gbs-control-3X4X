@@ -597,6 +597,33 @@ void setup()
                         break;
                     }
                 }
+                // (after v148j) the advanced scanline settings, written as 's' + seven bytes in two hex digits. An older file has
+                // none: everything stays at the scanline set-up's own values.
+                uopt->scanAdvMask = 0;
+                while (f.available()) {
+                    if (f.read() == 's') {
+                        uint8_t b[7];
+                        bool ok = true;
+                        for (uint8_t k = 0; k < 7 && ok; k++) {
+                            uint8_t v = 0;
+                            for (uint8_t d = 0; d < 2; d++) {
+                                const int c = f.available() ? f.read() : -1;
+                                uint8_t n;
+                                if (c >= '0' && c <= '9') n = (uint8_t)(c - '0');
+                                else if (c >= 'A' && c <= 'F') n = (uint8_t)(c - 'A' + 10);
+                                else { ok = false; break; }
+                                v = (uint8_t)((v << 4) | n);
+                            }
+                            b[k] = v;
+                        }
+                        if (ok) {
+                            uopt->scanAdvMask = b[0] & 0x3f;
+                            for (uint8_t k = 0; k < 6; k++)
+                                uopt->scanAdvVal[k] = b[k + 1];
+                        }
+                        break;
+                    }
+                }
             } else {
                 // A file from before v107m: one value per mode. Where the mode has no measurements per step, that value meant
                 // the same on every step, so it goes to all four. In the three modes measured step by step (PAL 720p x4,
@@ -823,6 +850,7 @@ void loop()
     }
 
     integer720ReapplyTick(); // v50
+    integerSettleResetTick(); // (after v154l) test: one more SDRAM reset on the settled picture
     edgesTick();             // (after v107q) the user's edges, kept 30 s after the last press (15 s before v123j)
     prefsTick();             // (after v123j) the preferences, written 30 s after the last change
     consoleModeTick();       // (after v107v) the last mode of each console
@@ -1822,6 +1850,7 @@ void loop()
     //}
 
     syncAutoRetryTick(); // v66: hands-free sync attempts (does nothing unless auto-retry is on)
+    odvRecipeTick();     // (after v153) with the ODV-II switch on, the recipe is written again every two minutes
 
     // syncwatcher polls SP status. when necessary, initiates adjustments or preset changes
     if (rto->sourceDisconnected == false && rto->syncWatcherEnabled == true && (millis() - lastTimeSyncWatcher) > 20) {
