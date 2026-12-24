@@ -8,6 +8,8 @@
 #include "../gbs/GBSVideoProcessing.h" // (after v111h) autoGainSavedValue()
 #include "../gbs/tv5725.h"
 #include "../video/framesync.h"
+#include "../video/SyncPresets.h" // (after v148u) odvUseOn()
+#include "../video/Integer1080.h"  // settingsProfile()
 
 typedef TV5725<GBS_ADDR> GBS;
 
@@ -19,12 +21,12 @@ volatile uint32_t clockToolsPendingSi = 0;
 static void applyExactHz(uint32_t v)
 {
     if (v < 400000 || v > 900000) {
-        SerialM.println(F("[3x4x-v147c] exact output rate: out of range (40..90 Hz)"));
+        SerialM.println(F("[3x4x-v155l] exact output rate: out of range (40..90 Hz)"));
         return;
     }
     uopt->outputRateExact = v;
     saveUserPrefs();
-    SM_PRINTF("[3x4x-v147c] exact output rate: %lu.%04lu Hz%s\n", (unsigned long)(v / 10000), (unsigned long)(v % 10000),
+    SM_PRINTF("[3x4x-v155l] exact output rate: %lu.%04lu Hz%s\n", (unsigned long)(v / 10000), (unsigned long)(v % 10000),
                    uopt->outputRateMode == 3 ? "" : " (saved; choose \"exacta\" to use it)");
     if (uopt->outputRateMode == 3)
         externalClockGenRateKick();
@@ -34,7 +36,7 @@ static void applyExactHz(uint32_t v)
 static void applyAdc(uint16_t md)
 {
     if (md < 1000 || md > 4095) {
-        SerialM.println(F("[3x4x-v147c] ADC clock: out of range (1000..4095)"));
+        SerialM.println(F("[3x4x-v155l] ADC clock: out of range (1000..4095)"));
         return;
     }
     const uint16_t before = GBS::PLLAD_MD::read();
@@ -54,7 +56,7 @@ static void applyAdc(uint16_t md)
     delay(1);
     updateClampPosition();
     updateCoastPosition(0);
-    SM_PRINTF("[3x4x-v147c] ADC clock (PLLAD_MD): %u -> %u, IF HRST/LINE %u/%u, HB ST2 %u (not saved; a preset load puts it back)\n",
+    SM_PRINTF("[3x4x-v155l] ADC clock (PLLAD_MD): %u -> %u, IF HRST/LINE %u/%u, HB ST2 %u (not saved; a preset load puts it back)\n",
                    (unsigned)before, (unsigned)md, (unsigned)GBS::IF_HSYNC_RST::read(), (unsigned)GBS::IF_LINE_SP::read(),
                    (unsigned)GBS::IF_HB_ST2::read());
 }
@@ -63,17 +65,17 @@ static void applyAdc(uint16_t md)
 static void applySi(uint32_t f)
 {
     if (!rto->extClockGenDetected) {
-        SerialM.println(F("[3x4x-v147c] output clock: no Si5351"));
+        SerialM.println(F("[3x4x-v155l] output clock: no Si5351"));
         return;
     }
     if (f < 20000000UL || f > 200000000UL) {
-        SerialM.println(F("[3x4x-v147c] output clock: out of range (20..200 MHz)"));
+        SerialM.println(F("[3x4x-v155l] output clock: out of range (20..200 MHz)"));
         return;
     }
     const uint32_t before = rto->freqExtClockGen;
     Si.setFreq(0, f);
     rto->freqExtClockGen = f;
-    SM_PRINTF("[3x4x-v147c] output clock: %lu -> %lu Hz (not saved; the output rate steering and the frame time lock "
+    SM_PRINTF("[3x4x-v155l] output clock: %lu -> %lu Hz (not saved; the output rate steering and the frame time lock "
                    "may move it again)\n", (unsigned long)before, (unsigned long)f);
 }
 
@@ -99,10 +101,13 @@ void clockToolsTick()
 void clockToolsReport(char *buf, size_t n)
 {
     // (after v123l) the pad shows its values (step 1, raw): hsc/vsc = HScale/VScale, ivs/ivp = IF_VB_ST/SP
-    snprintf(buf, n, " hzx=%lu orm=%u adc=%u si=%lu ftlp=%d oc=%u agp=%u hsc=%u vsc=%u ivs=%u ivp=%u hpf=%u",
+    snprintf(buf, n, " hzx=%lu orm=%u adc=%u si=%lu ftlp=%d oc=%u agp=%u hsc=%u vsc=%u ivs=%u ivp=%u hpf=%u odv=%u pll=%u/%u/%u/%u",
              (unsigned long)uopt->outputRateExact, (unsigned)uopt->outputRateMode,
              (unsigned)GBS::PLLAD_MD::read(), (unsigned long)(rto->extClockGenDetected ? rto->freqExtClockGen : 0),
              (int)g_ftlTargetPhase, (unsigned)uopt->outputChosen, (unsigned)autoGainSavedValue(),
              (unsigned)GBS::VDS_HSCALE::read(), (unsigned)GBS::VDS_VSCALE::read(),
-             (unsigned)GBS::IF_VB_ST::read(), (unsigned)GBS::IF_VB_SP::read(), (unsigned)uopt->hProtectForce); // (after v126) hpf
+             (unsigned)GBS::IF_VB_ST::read(), (unsigned)GBS::IF_VB_SP::read(), (unsigned)uopt->hProtectForce, // (after v126) hpf
+             (unsigned)(odvUseOn(settingsProfile()) ? 1 : 0), // (after v148u) odv: ODV-II with the console in use
+             // (after v148w) the input PLL's own settings (KS divider / CKOS / charge pump / gain), to compare modes on different ADC clocks
+             (unsigned)GBS::PLLAD_KS::read(), (unsigned)GBS::PLLAD_CKOS::read(), (unsigned)GBS::PLLAD_ICP::read(), (unsigned)GBS::PLLAD_FS::read());
 }

@@ -12,6 +12,7 @@ void writeBytes(uint8_t slaveRegister, uint8_t *values, uint8_t numValues);
 void readFromRegister(uint8_t reg, int bytesToRead, uint8_t *output);
 void printReg(uint8_t seg, uint8_t reg);
 void dumpRegisters(byte segment);
+void printRegisterBlock(); // (after v148s) segments 1 to 5 for the web diagnostics
 
 // Global variable for current segment
 extern uint8_t lastSegment;

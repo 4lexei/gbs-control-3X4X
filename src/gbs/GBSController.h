@@ -10,6 +10,9 @@
 // Main GBS controller functions
 void applyPresets(uint8_t result);
 void doPostPresetLoadSteps();
+void diagLoadMark(); // (after v154i) the dump prints when the last full load finished and how many there have been
+uint32_t diagMsSinceLoad();
+uint16_t diagLoadCount();
 void resetPLLAD();
 void latchPLLAD();
 void resetPLL();

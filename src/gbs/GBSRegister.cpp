@@ -39,6 +39,41 @@ void printReg(uint8_t seg, uint8_t reg)
     SerialM.println(reg, HEX);
 }
 
+// (after v148s) the video registers of the chip as they are now, 16 a line ("s3_10: xx xx ..."), for the diagnostics of the web:
+// two modes can be compared register by register (segment 1 = input / ADC decimation, 3 = VDS output, 4 = memory, 5 = ADC / sync)
+void printRegisterBlock()
+{
+    // (after v150d) segment 2 as well, the whole deinterlacer: the tests on Bob and on the motion adaptive mode were being
+    // made without being able to see its registers, which are the ones that decide the flicker and where the scanlines land
+    // (after v154i) segment 4 as well, the memory controller (SDRAM, write and read FIFOs): two dumps of the same mode, one clean and one
+    // with a line, came out identical in every other segment, and the paths that rewrite the FIFOs (the deinterlacer on / off) were not visible
+    static const uint8_t segs[5] = {1, 2, 3, 4, 5};
+    static const uint8_t ends[5] = {0x2F, 0x3F, 0x7F, 0x5F, 0x6F};
+    for (uint8_t k = 0; k < 5; k++) {
+        writeOneByte(0xF0, segs[k]);
+        for (uint16_t base = 0; base <= ends[k]; base += 16) {
+            SerialM.print(F("s"));
+            SerialM.print(segs[k]);
+            SerialM.print(F("_"));
+            if (base < 0x10)
+                SerialM.print(F("0"));
+            SerialM.print(base, HEX);
+            SerialM.print(F(":"));
+            for (uint16_t x = base; x < base + 16 && x <= ends[k]; x++) {
+                uint8_t readout;
+                readFromRegister((uint8_t)x, 1, &readout);
+                SerialM.print(F(" "));
+                if (readout < 0x10)
+                    SerialM.print(F("0"));
+                SerialM.print(readout, HEX);
+            }
+            SerialM.println(F(""));
+        }
+    }
+    writeOneByte(0xF0, 0);
+    SerialM.println(F("REGS END"));
+}
+
 // dumps the current chip configuration in a format that's ready to use as new preset :)
 void dumpRegisters(byte segment)
 {

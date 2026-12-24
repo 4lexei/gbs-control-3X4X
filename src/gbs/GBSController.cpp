@@ -404,7 +404,7 @@ static void writeProgramArray720Pal()
     const uint16_t md = X5_OVERSAMPLE_MD;
     table[338] = md & 0xff;
     table[339] = (table[339] & 0xf0) | ((md >> 8) & 0x0f);
-    SerialM.print(F("[3x4x-v147c] 720p x5 PAL EXPERIMENT: PLLAD_MD raised "));
+    SerialM.print(F("[3x4x-v155l] 720p x5 PAL EXPERIMENT: PLLAD_MD raised "));
     SerialM.print(X5_STOCK_MD);
     SerialM.print(F(" -> "));
     SerialM.print(md);
@@ -460,6 +460,9 @@ void applyPresets(uint8_t result)
     rto->syncPresetActive = false;     // v70: normal behaviour during the load; set again at the end if a state is saved
     rto->consoleDetectIsFresh = false; // v79: the auto profile still holds the previous console until the detection runs again
     regTestForget(); // (after v111) the preset writes the registers under test again
+    // (after v150h) the bypass of the motion detection was kept across a reload so the weave tests could run; the tests are
+    // closed, so a preset load releases it too and no test state survives a reload
+    deintWeaveHold = false;
     rto->integerLowActive = false;
     rto->integer720ReapplyAt = 0;
     rto->integer1080Active = false;
@@ -601,7 +604,7 @@ void applyPresets(uint8_t result)
     if (result == 1 || result == 3 || result == 8 || result == 9 || result == 14) {
         // NTSC input
         if (!ours && (uopt->integer1080 || uopt->integer720 || uopt->integerLow))
-            SerialM.println(F("[3x4x-v147c] not a 15 kHz source: Rama's preset for this resolution, not ours"));
+            SerialM.println(F("[3x4x-v155l] not a 15 kHz source: Rama's preset for this resolution, not ours"));
         if (uopt->presetPreference == 0) {
             writeProgramArrayNew(ntsc_240p, false);
             if (uopt->integerLow == 1 && ours) // v62: 960p x4 (the stock table, only the scaling and the windows change)
@@ -845,6 +848,27 @@ void bypassModeSwitch_RGBHV()
     } else {
         GBS::DEC_TEST_ENABLE::write(0); // no need for decimation test to be enabled
     }
+}
+
+// (after v154i) diagnostics: when the last full preset load finished and how many there have been since the board started;
+// the dump of the web prints them
+static unsigned long g_diagT0 = 0;
+static uint16_t g_diagLoads = 0;
+
+void diagLoadMark()
+{
+    g_diagT0 = millis();
+    g_diagLoads++;
+}
+
+uint32_t diagMsSinceLoad()
+{
+    return g_diagT0 == 0 ? 0 : (uint32_t)(millis() - g_diagT0);
+}
+
+uint16_t diagLoadCount()
+{
+    return g_diagLoads;
 }
 
 void doPostPresetLoadSteps()
@@ -1398,7 +1422,7 @@ void doPostPresetLoadSteps()
     // peaking, white balance and, since v72, the ADC black level). Writing the console profile's colour preset over it threw
     // that away, so a slot tuned for one game came back wearing the console's colours. His own slot wins.
     if (rto->isCustomPreset) {
-        SerialM.println(F("[3x4x-v147c] custom preset: its own colours kept, the console colour preset is not applied"));
+        SerialM.println(F("[3x4x-v155l] custom preset: its own colours kept, the console colour preset is not applied"));
     } else if (uopt->consoleProfile == 0 && !rto->consoleDetectIsFresh) {
         // v79: auto profile and the detection has not run yet on this source, so it still names whatever was connected
         // before. Applying a colour preset now would write the previous console's picture; the detection routine applies it
@@ -1578,7 +1602,7 @@ void doPostPresetLoadSteps()
             }
         }
         integer1080Apply(w256 ? 256 : 320);
-        SerialM.print(F("[3x4x-v147c] 1080p x"));
+        SerialM.print(F("[3x4x-v155l] 1080p x"));
         SerialM.print(uopt->integer1080 == 4 ? 5 : 4);
         // v88: in PAL the placement comes from uopt->sizeStep, not from this nativeWidth argument, so saying "256 px sources"
         // here described a variable that has nothing to do with what was written. Name the step instead.
@@ -1865,8 +1889,27 @@ void doPostPresetLoadSteps()
     if (rto->videoStandardInput == 14) {
         SerialM.print(F("\nNote: scaling RGB is still in development"));
     }
+    // (after v148zp) the IF auto offset goes with the «ODV-II with this console» switch: the bit lives in 1_29, which every
+    // preset load writes, so it was lost on each load (a change of console, a profile chosen by hand, and also a reload the
+    // firmware does on its own after a cut of signal or a change of resolution) and had to be pressed again
+    {
+        const bool want = odvUseOn(settingsProfile());
+        if ((GBS::IF_AUTO_OFST_EN::read() != 0) != want)
+            toggleIfAutoOffset();
+        // (after v151) with the «ODV-II with this console» switch on, the sync is written once at the end of every load of a
+        // mode. The preset writes the sync registers again, so the state the console needs through the ODV was lost on each
+        // load and the picture had to find its place on its own. The saved state of the profile goes first; with none saved,
+        // the recipe, the same one the sync storm rule writes. Nothing is written with the switch off
+        if (want) {
+            if (!syncPresetReapply())
+                syncPresetApplyOdvRecipeTest();
+            odvRecipeHoldMark(); // (after v153) the two minutes count from this writing
+        }
+    }
+
     // presetPreference = OutputCustomized may fail to load (missing) preset file and arrive here with defaults
     SerialM.println(F("\n"));
+    diagLoadMark();
 }
 
 void setOutModeHdBypass(bool regsInitialized)

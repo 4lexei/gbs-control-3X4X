@@ -52,6 +52,11 @@ void setAndLatchPhaseADC()
         // saved sync state brings phase 15 (good in 720p). So in 1080p x4 this console samples at 16, unless a phase was
         // set by hand.
         rto->phaseADC = 16;
+    } else if (activeConsoleProfile() == 5 && !rto->syncPresetActive && (rto->integer1080Active || rto->integer720Active || rto->integerLowActive)) {
+        // (after v148n) Saturn, every integer mode (1080p, 720p and 480p): ADC phase 24. Measured with the Sharpness pattern at ADC 2562 (multiple clock) and
+        // 2400 (not a multiple), phases 0..31: two plateaus, 0..14 and 16..31, the second ~2 levels clearer (brightness, same
+        // sharpness: thin bar 15-17 px wide in both). 24 is the middle of the clear plateau, away from the steps at 15 / 16 and 31 / 0.
+        rto->phaseADC = 24;
     }
     GBS::PA_ADC_LAT::write(0);
     GBS::PA_ADC_S::write(rto->phaseADC);
@@ -110,8 +115,14 @@ void updateSpDynamic(boolean withCurrentVideoModeCheck)
 
     if (rto->videoStandardInput != 0) {
         if (rto->videoStandardInput <= 2) { // SD interlaced
-            GBS::SP_PRE_COAST::write(7);
-            GBS::SP_POST_COAST::write(3);
+            // (after v153) THE RECIPE COMMANDS. These two were written fixed every time this function ran, which is on
+            // every loss, mode change and preset load, so the coast of the recipe (9/9) or of a saved state lasted until
+            // the first pass through here and went back to 7/3 without anybody touching it. With a recipe or a saved
+            // state in force the coast is the recipe's and is left alone; with none, the generic pair of before
+            if (!rto->syncPresetActive) {
+                GBS::SP_PRE_COAST::write(7);
+                GBS::SP_POST_COAST::write(3);
+            }
             GBS::SP_DLT_REG::write(0xC0);     // old: 0x140 works better than 0x130 with psx
             GBS::SP_H_TIMER_VAL::write(0x28); // 5_33
 

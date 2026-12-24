@@ -1,4 +1,5 @@
 #include "Si5351Manager.h"
+#include "../video/Scanlines.h"
 #include "../core/Globals.h"
 #include "../web/SerialMirror.h"
 #include "../gbs/GBSController.h"
@@ -7,11 +8,15 @@
 #include "../gbs/tv5725.h"
 #include "../video/framesync.h"
 #include "../video/Integer1080.h"
+#include "../video/ModeTable.h"
+#include "../video/SyncPresets.h" // (after v155j) odvUseOn(): the switches that travel with the short notices
+#include "ConsoleDetect.h"
 #include "../video/ConsoleModes.h"
 #include "../video/ColorPresets.h"
 #include "../video/SyncWatcher.h"
 #include "../video/VideoScaling.h"
 #include "../video/ImageTuning.h"
+#include "../core/Version.h" // (after v155i) X3X4X_VERSION in the status line
 #include "../../lib/si5351mcu/si5351mcu.h"
 #ifdef ESP8266 // (after v144) WiFi.RSSI() for the status line
 #include <ESP8266WiFi.h>
@@ -228,9 +233,27 @@ static const char *consoleGuess(float sfr)
 //   3  the picture: resolution, mode, aspect and size step
 // The web UI renders this with white-space: pre-line, and markActiveModes() matches on substrings of it, so the tokens
 // "720p x3", "720p x4", "720p x5", "1080p x4", "1080p x5", "16:9" and "step n/4" must survive any rewording here.
+static const char *statusBarLine = nullptr; // (after v148zo) see statusBarText()
+
+// (after v155j) THE SHORT NOTICES CARRY THE STATE OF THE SWITCHES. While there is no steady sync the bar is not sent, only a notice, and the
+// buttons that read their state from the bar's data line (ODV-II, the experimental switch) stayed as they were: the switch was acting and
+// the page did not show it. The notice now ends with those two fields ("odv=1 hpf=0", 11 bytes, no copy of the bar); the page keeps
+// the last full bar and only updates them (webui/src/index.ts, paintStatusBar). Whoever adds a switch read from the data line adds it here.
+static void sendStatusNotice(const char *text)
+{
+    char n[56];
+    snprintf(n, sizeof(n), "%s\nodv=%u hpf=%u", text, (unsigned)(odvUseOn(settingsProfile()) ? 1 : 0), (unsigned)uopt->hProtectForce);
+    SerialM.sendStatus(n);
+}
+
 static void sendStatusBar(float sfr, float ofr)
 {
-    static char line[800]; // (after v111b) 700 -> 800 // v107j / v107l: 260 -> 600 for the data lines; static so it stays off the stack (not re-entered)
+    // (after v153) 840 -> 1200. The data line had outgrown the buffer and snprintf was cutting its tail, which is why the
+    // web stopped lighting icons and showing values although the firmware was doing the work. Worst case measured token by
+    // token: the four lines of the bar 300, the main block of imageTuningReport 372, regTestReport 111 (rt + sx + ni),
+    // clockToolsReport 168, pkBandReport 60, deint 50, mask 50, field bits 40, coast 20, dc 7 = 1178. (after v155i) + wbt 6 + rw 20 + fw 14 = 1218 against 1280. Whoever adds a field
+    // to the data line recounts this: a line that does not fit is silently truncated, with no warning anywhere.
+    static char line[1280]; // (after v155i) 1200 -> 1280: the " rw=" field (20) and " wbt=" (6) did not fit in the 22 bytes that were left // (after v148u) 800 -> 840 (the «odv» field of the data line) // (after v111b) 700 -> 800 // v107j / v107l: 260 -> 600 for the data lines; static so it stays off the stack (not re-entered)
     const bool anyMode = rto->integer1080Active || rto->integer720Active || rto->integerLowActive;
 
     // ---- line 1: rates and sync state
@@ -250,7 +273,7 @@ static void sendStatusBar(float sfr, float ofr)
         else if (rto->consoleDetected == 4)
             guess = "GameCube 240p"; // (after v140i)
         else if (rto->consoleDetected == 5)
-            guess = (sfr > 59.0f) ? "Saturn PAL @60Hz" : "Saturn PAL"; // (after v143b) as the Mega Drive: the PAL console forced to 60 Hz is a machine of its own
+            guess = (sfr > 59.7f) ? "Saturn NTSC" : ((sfr > 59.0f) ? "Saturn PAL @60Hz" : "Saturn PAL"); // (after v155d) the Japanese console at 59.83 Hz // (after v143b) as the Mega Drive: the PAL console forced to 60 Hz is a machine of its own
         else if (rto->consoleDetected == 0 && !rto->consoleIsMd)
             guess = "";
         // (after v108h) a Mega Drive or SNES kept through an interlaced game (Sonic 2 for two players): its rate reads as
@@ -341,7 +364,7 @@ static void sendStatusBar(float sfr, float ofr)
     } else if (anyMode && !(rto->presetID == 0x13 || rto->presetID == 0x15)) {
         const bool wide = rto->integer1080Active ? (uopt->integer1080Wide != 0) : (uopt->integer720 == 4 && uopt->integer720Fill != 0);
         // (after v124d) 3 / 4: the PC Engine's whole-pixel 320 / 352 px ("320 px" stays the CRT / Mega Drive 320 button)
-        snprintf(width, sizeof(width), " | %s", wide ? "wide" : (rto->integer1080Centered == 2 ? "256 px" : rto->integer1080Centered == 3 ? "320 px whole" : rto->integer1080Centered == 4 ? "352 px whole" : "320 px"));
+        snprintf(width, sizeof(width), " | %s", wide ? "wide" : (rto->integer1080Centered == 2 ? "256 px" : rto->integer1080Centered == 3 ? "320 px whole" : rto->integer1080Centered == 4 ? "352 px whole" : rto->integer1080Centered == 5 ? "CRT 352" : "320 px"));
     }
     // (after v140f) the GameCube has no width or size-step buttons, so its status line carries no «320 px» / «CRT» / «step n/m»
     if (settingsProfile() == CONSOLE_PROFILE_GAMECUBE)
@@ -364,7 +387,7 @@ static void sendStatusBar(float sfr, float ofr)
         "IN %.4fHz | OUT %.4fHz | dev %+.4f%s%s%s\n"
         "detected %s%s%s\n"
         "%s%s%s%s\n"
-        "mem %u %u sl %u fh %u w %d %u %u %u\n",
+        "mem %u %u sl %u fh %u w %d %u %u %u fw %s\n", // (after v155i) fw: the firmware's own version, for the diagnostics
         sfr, ofr, ofr - sfr, tol, wat, stats,
         guess[0] ? guess : (profileByHand ? "" : "not yet"), (prof[0] && (guess[0] || !profileByHand)) ? " | " : "", prof, // (after v142) «not yet» needs the separator too
         mode[0] ? mode : "stock preset", aspect, width,
@@ -374,11 +397,12 @@ static void sendStatusBar(float sfr, float ofr)
         (unsigned)memClockMhzFor(GBS::PLL_MS::read()),
         (unsigned)((GBS::MEM_INTER_DLYCELL_SEL::read() << 0) | (GBS::MEM_CLK_DLYCELL_SEL::read() << 1) |
                    (GBS::MEM_FBK_CLK_DLYCELL_SEL::read() << 2) | (GBS::MEM_PAD_CLK_INVERT::read() << 3)),
-        // v107j: and the scanline intensity, 0..10, worked out exactly as the log line of stepScanlineStrength() does
-        (unsigned)((0x50 - ((uopt->scanlineStrength / 8) * 8)) / 8),
+        // v107j: and the scanline intensity, 1..20 (after v147c), the same level the log line of stepScanlineStrength() gives
+        (unsigned)scanlineLevel(uopt->scanlineStrength), // (after v147c) 1..20
         (unsigned)ESP.getFreeHeap(), // (after v111c) free memory, for the diagnostics
         // (after v144) Wi-Fi signal (dBm), drops since the start, reason of the last drop, longest loop gap (ms) in 10 s
-        (int)WiFi.RSSI(), (unsigned)wifiDropCount, (unsigned)wifiLastReason, (unsigned)loopMaxMs);
+        (int)WiFi.RSSI(), (unsigned)wifiDropCount, (unsigned)wifiLastReason, (unsigned)loopMaxMs,
+        X3X4X_VERSION);
     if (len < 0)
         return;
     if ((size_t)len > sizeof(line) - 2)
@@ -394,6 +418,11 @@ static void sendStatusBar(float sfr, float ofr)
         if (used + 8 < valsRoom)
             snprintf(vals + used, valsRoom - used, " dc=%u", (unsigned)dcs);
     }
+    // (after v155i) THE CUT NOTICE, at no cost: if the data line filled the whole room, something did not fit and the tail was cut by
+    // snprintf without a word. In that case, and only then, the last six characters are OVERWRITTEN with " cut=1": no extra byte, no
+    // allocation, nothing when the line fits. The web puts it in the diagnostics. Whoever adds a field recounts the worst case above
+    if (valsRoom > 16 && strlen(vals) + 1 >= valsRoom)
+        memcpy(vals + valsRoom - 7, " cut=1", 7); // 6 characters and the end of the string
     // (after v111c) the web stopped answering («Handler did not handle the request» = under 10 KB free).
     // The data line is the long part of the bar (300-500 bytes) and almost always the same, so it goes only when it
     // changed, when the number of open pages changed, or every 15 s; the web keeps the last one it got.
@@ -415,6 +444,14 @@ static void sendStatusBar(float sfr, float ofr)
     }
     if (ESP.getFreeHeap() >= 10500) // (after v111e) the bar's margin, see SerialMirror.cpp
         webSocket.broadcastTXT((uint8_t *)line, strlen(line));
+    statusBarLine = line; // (after v148zo) kept for /status, which serves the same bar over HTTP (see statusBarText)
+}
+
+// (after v148zo) the bar the web socket sent last, for the page to ask over HTTP when the socket is down: the HTTP server is
+// asynchronous and answers even while the loop is busy, which is what used to look like a lost connection
+const char *statusBarText()
+{
+    return statusBarLine ? statusBarLine + 1 : ""; // without the 0x1e marker
 }
 
 static bool externalClockGenSyncImpl()
@@ -560,13 +597,15 @@ void statusBarTick()
     // v67 / v69: with the watcher stopped the stable count freezes and with it the bar and the console detection. The
     // measurement only reads the field rate, so it is allowed whenever a picture is up.
     const bool held = syncHeldWithPicture();
+    if (syncLossInHold() && rto->boardHasPower && !rto->sourceDisconnected)
+        return; // (after v148p) a short loss only freezes the picture: the bar keeps its last values, no «No signal» yet
     if (!rto->boardHasPower || rto->sourceDisconnected || rto->noSyncCounter != 0 ||
         (rto->continousStableCounter <= 20 && !held)) {
         smoothed = 0.0f;
         lastOfr = 0.0f;
         turn = 0;
         if (web)
-            SerialM.sendStatus("No signal / syncing...");
+            sendStatusNotice("No signal / syncing...");
         return;
     }
     const bool measureIn = (smoothed < 10.0f) || !rto->consoleDetectIsFresh || (turn == 0);
@@ -574,7 +613,7 @@ void statusBarTick()
     float sfr = getSourceFieldRate(0);
     if (sfr < 10.0f || sfr > 100.0f) {
         if (web)
-            SerialM.sendStatus("Measuring...");
+            sendStatusNotice("Measuring...");
         return;
     }
     if (smoothed < 10.0f || fabsf(sfr - smoothed) > 0.5f) {
@@ -592,154 +631,35 @@ void statusBarTick()
         lastParity = parity;
     }
     smoothed = 0.3f * sfr + 0.7f * smoothed;
+    // (after v155d) THE SATURN'S NORM BY THE FIELD RATE (PAL console at 60 Hz 59.41, NTSC console 59.83): when it changes, the mode in
+    // force is placed again with the rows of the new one. Only with the Saturn profile in force; the others do not read the norm
+    if (modeTableNoteRate(smoothed) && settingsProfile() == CONSOLE_PROFILE_SATURN)
+        integerProfileRefresh();
     // v43: SNES / NES detection from the field rate (user measurements: NTSC 60.10 Hz, PAL forced to NTSC 59.55 Hz, PAL 50.007 Hz).
     // Everything else (Mega Drive 59.92, PC Engine / PSX / N64 59.82, ...) uses the default placement.
     {
         // v62: 1 = SNES / NES, 2 = PC Engine (59.80 - 59.84 Hz, measured), 0 = anything else (Mega Drive values)
-        uint8_t detected = ((smoothed > 60.08f && smoothed < 60.12f) || (smoothed > 59.50f && smoothed < 59.60f) || (smoothed > 49.995f && smoothed < 50.02f)) ? 1 : 0;
-        if (!detected && ((smoothed > 59.80f && smoothed < 59.84f) ||
-                          (smoothed > 60.045f && smoothed < 60.065f))) // (after v123d) 262-line games (Bonk)
-            detected = 2;
+        // (after v155h) THE DETECTION IS A TABLE (src/clock/ConsoleDetect.cpp): the readings go in, the console and the Mega Drive flag come out.
+        // The rows hold every fingerprint with its measurements. Same result as the chain of ifs that was here (checked on 190 million readings).
         const bool wasStale = !rto->consoleDetectIsFresh;
-        // v107p: the Mega Drive is now told apart from "anything else", for the picture memory of each console: an unknown
-        // console gets a memory of its own instead of writing over the Mega Drive's. Same windows as consoleGuess().
-        const uint8_t md = ((smoothed > 59.905f && smoothed < 59.930f) || (smoothed > 49.60f && smoothed < 49.80f) ||
-                            (smoothed > 50.12f && smoothed < 50.22f) || (smoothed > 59.35f && smoothed < 59.45f)) ? 1 : 0;
-        uint8_t mdNow = md;
-        // (after v107w) INTERLACED SOURCES, 2026-11-15. The input formatter counts the lines of a frame: an
-        // even count (524, 624) is a 480i / 576i source, an odd one a 240p / 288p (the same test the sync watcher uses to
-        // switch the deinterlacer on). Only for 15 kHz sources: a 480p source counts 524 too and is progressive.
-        //  - at the Dreamcast's own rates (measured over RGB: 49.9992-49.9994 Hz PAL, 59.9392 Hz PAL60) it is the Dreamcast;
-        //    before this, its 49.999 fell into the SNES PAL window and it was taken for a SNES
-        //  - any other interlaced source is never made a Mega Drive, SNES or PC Engine, UNLESS that console was already
-        //    the one recognised (Sonic 2 in two-player mode, the few interlaced SNES games): it keeps its profile then,
-        //    instead of changing colours and placement in the middle of the game
-        if (rto->videoStandardInput == 1 || rto->videoStandardInput == 2) {
-            const uint16_t vpi = GBS::VPERIOD_IF::read();
+        const bool is15k = (rto->videoStandardInput == 1 || rto->videoStandardInput == 2);
+        uint16_t vpi = 0;
+        if (is15k) {
+            vpi = GBS::VPERIOD_IF::read();
             interlaceNote(vpi); // (after v107z) the Dreamcast's 240p / 480i (288p / 576i) and their mode memory
-            const bool interlaced = ((vpi >= 520 && vpi <= 528) || (vpi >= 620 && vpi <= 628)) && (vpi % 2 == 0);
-            if (interlaced) {
-                const bool dc = (smoothed > 49.996f && smoothed < 50.002f) || (smoothed > 59.936f && smoothed < 59.942f);
-                // (after v108h) 2026-11-17 (Sonic 2, two players: vp 524, fr 59.8076; normal play vp 523,
-                // fr 59.9217). An interlaced field carries half a line more, so the rate drops by 262 / 262.5 (60 Hz
-                // family) or 312 / 312.5 (50 Hz family): 59.92 -> 59.81, which sits in the PC Engine window and lost the
-                // Mega Drive's profile. A console that was ALREADY recognised keeps its profile anywhere between its
-                // interlaced rate and its progressive one. Only measured on the NTSC Mega Drive; the other windows are
-                // the same arithmetic on the measured progressive rates.
-                const float r = smoothed;
-                // (after v110b) the PAL fingerprint of Sonic 2 for two players (the Japanese console at 50 Hz): fr 50.2378,
-                // vp 624, against 50.158 in normal play. At 50 Hz the field gets SHORTER (x 312 / 311.5, +0.16 %), not
-                // longer as at 60 Hz, so the 50 Hz windows reach both ways now: 49.70 -> ~49.78 for a real PAL console.
-                const bool keepMd = rto->consoleIsMd &&
-                                    ((r > 59.79f && r < 59.93f) ||   // NTSC 59.92 -> 59.81 (measured)
-                                     (r > 59.23f && r < 59.50f) ||   // PAL at 60 Hz 59.40 (either way, not measured)
-                                     (r > 49.52f && r < 49.88f) ||   // PAL 49.70 -> ~49.78 (from the 50 Hz measurement)
-                                     (r > 50.04f && r < 50.30f));    // NTSC at 50 Hz 50.158 -> 50.238 (measured)
-                const bool keepSnes = !rto->consoleIsMd && rto->consoleDetected == 1 &&
-                                      ((r > 59.96f && r < 60.12f) || // NTSC 60.10 -> 59.98
-                                       (r > 59.38f && r < 59.65f) || // PAL forced to 60 Hz 59.55 (either way)
-                                       (r > 49.91f && r < 50.12f));  // PAL 50.007 (either way, not measured)
-                // (after v144) THE SATURN IN ITS HIGH RESOLUTION (interlaced), 2026-12-07, the menu of Burning Rangers on the PAL
-                // Saturn at 60 Hz: fr 59.4102 (as in 240p), vp 524, hsr 729.9, equalising pulses 7.9 lines, broad pulses 4537.
-                // It was refused as any interlaced source and fell to the Mega Drive profile. Its pulse (720..760) parts it from the
-                // Mega Drive (~912) at that rate. At 50 Hz it keeps the Saturn only if the Saturn was already recognised (not
-                // measured interlaced at 50 Hz).
-                // (after v144) at 50 Hz its interlaced rate is the Dreamcast's own (fr 49.9997, vp 624, hsr 729.9, broad 4263,
-                // 2026-12-07): only the pulse parts them, the Dreamcast over RGB 747..755, the Saturn 720..742
-                uint32_t satHsr = 0;
-                const bool satPulse = rto->syncTypeCsync && (satHsr = syncPulseShare()) >= 720 && satHsr <= 742;
-                // (after v146b) and the 480i «same field» mode of the 240p suite: 59.5234 Hz (vp 524, hsr 729.9, broad 4236),
-                // half a line per field less than the 59.41 of the true interlace
-                const bool sat60i = r > 59.35f && r < 59.56f && satPulse;
-                const bool sat50i = r > 49.85f && r < 50.01f && satPulse;
-                if (sat60i || sat50i) {
-                    detected = 5;
-                    mdNow = 0;
-                } else if (dc) {
-                    detected = 3;
-                    mdNow = 0;
-                } else if (keepMd) {
-                    detected = 0;
-                    mdNow = 1;
-                } else if (keepSnes) {
-                    detected = 1;
-                    mdNow = 0;
-                } else if ((detected != 0 || mdNow) && !(detected == rto->consoleDetected && mdNow == rto->consoleIsMd)) {
-                    detected = 0;
-                    mdNow = 0;
-                }
-            }
         }
-        // (after v107y) THE DREAMCAST THROUGH VGA, same profile. Measured on the console (menu, 480p):
-        // fr 59.9392, separate sync (csync 0), sync pulse 141 of 2341... (hs / ht = 0.0760, "hsr" 759.7). The GameCube through
-        // the ODV in 480p has the same rate but composite sync and a 729 pulse; a PC at 640x480 is 59.94 Hz with separate sync
-        // too, but its VGA pulse is far longer (~3.8 us, hsr ~1200). So: that rate, separate sync and a pulse of 740..780.
-        // The pulse is taken as the middle of five readings, so one odd sample cannot decide it.
-        if (!rto->syncTypeCsync && smoothed > 59.936f && smoothed < 59.942f) {
-            const uint32_t hsr = syncPulseShare();
-            if (hsr >= 740 && hsr <= 780) {
-                detected = 3;
-                mdNow = 0;
-            }
-        }
-        // (after v143b) THE PAL SATURN FORCED TO 60 Hz (320 px, 2026-12-07; same as on 2026-11-14): fr 59.4102, vt 262,
-        // hsr 733.5-737.7, broad pulse 9286. It falls in the window of the PAL Mega Drive at 60 Hz (59.35-59.45), whose pulse
-        // is far longer (hsr ~912, vt 259): a pulse of 720..760 there is the Saturn.
-        if (mdNow && rto->syncTypeCsync && smoothed > 59.35f && smoothed < 59.45f &&
-            (rto->videoStandardInput == 1 || rto->videoStandardInput == 2)) {
-            const uint32_t hsr = syncPulseShare();
-            if (hsr >= 720 && hsr <= 760) {
-                detected = 5;
-                mdNow = 0;
-            }
-        }
-        // (after v107y) THE DREAMCAST IN 240p, it runs at 59.8253 Hz, inside the PC Engine window (the PC
-        // Engine through the ODV reads 59.8249: no field rate can part them). The sync pulse does: the Dreamcast over RGB
-        // reads 747..755 in every fingerprint, anything through the ODV 729..738 (the ODV makes its own pulse). So in the PC
-        // Engine window a pulse of 745 or more is the Dreamcast. A Dreamcast through the ODV stays a PC Engine (never
-        // uses it that way), and a PC Engine over RGB has a pulse nobody has measured yet.
-        if (detected == 2 && rto->syncTypeCsync) {
-            const uint32_t hsr = syncPulseShare();
-            if (hsr >= 745 && hsr <= 780) {
-                // (after v140i) 2026-12-01: THE GAMECUBE IN 240p, straight to the GBS (composite through a SCART adapter, three
-                // fingerprints): fr 59.8250-59.8252, vt 262, hsr 754.5-754.8. The Dreamcast over RGB: fr 59.8253, hsr 755.3. The
-                // pulse cannot part them, only the last 0.0001 Hz of the field rate does, so that is the limit: below ~59.82525
-                // it is the GameCube, above it the Dreamcast. With a margin each way once one of them is recognised, so the
-                // reading cannot flip between the two. The PC Engine (hsr 720 direct, 729-741 through the ODV) never gets here.
-                // (after v141) the field rate AND the broad pulses of the vertical sync (see broadPulseLen) have to agree: the
-                // 0.0001 Hz alone flipped the profile between the two while the rate settled. When they disagree, or no broad
-                // pulse was caught, what was recognised before stays; with nothing before, the Dreamcast, as until now.
-                const float limit = (rto->consoleDetected == 4) ? 59.82535f : ((rto->consoleDetected == 3) ? 59.82515f : 59.82525f);
-                const bool rateGc = smoothed < limit;
-                const uint16_t broad = broadPulseLen();
-                const bool pulseKnown = broad != 0;
-                const bool pulseGc = broad > 6000;
-                if (pulseKnown && rateGc == pulseGc)
-                    detected = rateGc ? 4 : 3;
-                else
-                    detected = (rto->consoleDetected == 4 || rto->consoleDetected == 3) ? rto->consoleDetected : 3;
-                mdNow = 0;
-            }
-        }
-        // (after v107z) THE DREAMCAST IN 288p, measured on 2026-11-16 (240p Test Suite, "288p" mode, three readings):
-        // fr 49.9195, vt 312, hsr 748.9, csync 1, vp 625 (progressive). The Saturn PAL (49.9198, vt 312) and the N64 PAL
-        // (49.9198, vt 311) sit at the same rate, and the same line count for the Saturn, so neither can part them; the
-        // pulse can, as in 240p: the Dreamcast over RGB reads 747..755, the Saturn and the N64 730..735 (a standard 4.7 us
-        // pulse). So: a progressive 15 kHz source at 49.90..49.94 Hz with composite sync and a pulse of 745..780.
-        if (detected == 0 && !mdNow && rto->syncTypeCsync && smoothed > 49.90f && smoothed < 49.94f &&
-            (rto->videoStandardInput == 1 || rto->videoStandardInput == 2)) {
-            const uint16_t vpi = GBS::VPERIOD_IF::read();
-            if (vpi % 2 == 1) {
-                const uint32_t hsr = syncPulseShare();
-                if (hsr >= 745 && hsr <= 780)
-                    detected = 3;
-                // (after v143) THE SATURN PAL in 288p (2026-12-07, 240p suite through a Saroo): fr 49.9198, vt 312 (vp 625),
-                // hsr 734.7, broad pulse 6778 (the Dreamcast 288p: 7680). The N64 PAL has the rate but 311 lines, so the
-                // line count parts it; the pulse parts the Dreamcast.
-                else if (hsr >= 725 && hsr <= 742 && vpi == 625)
-                    detected = 5;
-            }
-        }
+        DetectIn din;
+        din.rate = smoothed;
+        din.is15k = is15k;
+        din.csync = rto->syncTypeCsync;
+        din.vp = vpi;
+        din.prevConsole = rto->consoleDetected;
+        din.prevMd = rto->consoleIsMd;
+        din.pulse = syncPulseShare;
+        din.broad = broadPulseLen;
+        const DetectOut dout = consoleDetect(din);
+        const uint8_t detected = dout.console;
+        const bool mdNow = dout.md;
         const bool changed = (detected != rto->consoleDetected) || (mdNow != rto->consoleIsMd);
         rto->consoleDetected = detected;
         rto->consoleIsMd = mdNow;

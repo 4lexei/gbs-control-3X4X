@@ -99,6 +99,10 @@ struct userOptions
     // 1 = hold 59.94 Hz (50.00 Hz for 50 Hz sources), 2 = hold 60.00 Hz (50.00 Hz for 50 Hz sources)
     uint8_t outputRateMode;
     uint32_t outputRateExact;
+    // (after v148j) "Scanlines avanzado": what the user set is kept (reboots, console changes) until the user resets it.
+    // scanAdvMask: bit i set = item i is the user's (0 boost bypass, 1 boost gain, 2 white level, 3 chroma mixing, 4 VIIR bypass, 5 VIIR coef)
+    uint8_t scanAdvMask;
+    uint8_t scanAdvVal[6];
     uint8_t hProtectForce; // (after v126) the experimental switch: SP_H_PROTECT always on (sources through a transcoder). Saved as 'h' + 0/1 after #220
     uint8_t outputChosen; // (after v111f) 1 once any output has been picked (Rama's, ours or a personal preset): the red notice goes
     // [patch image-tuning] 0 = softer, 1 = stock, 2 = sharper, 3 = sharpest
