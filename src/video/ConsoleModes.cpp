@@ -169,7 +169,7 @@ static void saveFile()
 {
     File f = LittleFS.open(CM_FILE, "w");
     if (!f) {
-        SerialM.println(F("[3x4x-v147c] console modes: could not open the file"));
+        SerialM.println(F("[3x4x-v155l] console modes: could not open the file"));
         return;
     }
     f.write(CM_VERSION);
@@ -240,7 +240,7 @@ bool consoleModeCheck()
     if (settled && sameMode(cur, recs[key]))
         return false;
     if (recs[key].pref == OutputCustomized && !slotStillThere(recs[key].slot)) {
-        SerialM.println(F("[3x4x-v147c] console mode: its personal preset is gone, the mode stays as it is"));
+        SerialM.println(F("[3x4x-v155l] console mode: its personal preset is gone, the mode stays as it is"));
         return false;
     }
     restoreKey = key;
@@ -281,7 +281,7 @@ static void restoreNow(int16_t key)
     else
         pendingWidth = r.centered;
     saveUserPrefs(); // first: a personal preset is read from the slot the preferences file names
-    SerialM.print(F("[3x4x-v147c] console mode: "));
+    SerialM.print(F("[3x4x-v155l] console mode: "));
     if (key >= CM_OTHERS)
         SerialM.print(F("Others"));
     else if (key >= CM_DC_INTERLACED)
@@ -351,9 +351,10 @@ uint16_t consoleModeLoadWidth(uint16_t def)
 }
 
 // (after v124d) the PC Engine's whole-pixel 320 px (3) or 352 px (4) of 720p x3, when that is what was last used
+// (after v153f) and 5, the second stop of its CRT cycle, so coming back to the mode opens on the stop that was left
 uint8_t consoleModePendingMid()
 {
-    return (pendingWidth == 3 || pendingWidth == 4) ? pendingWidth : 0;
+    return (pendingWidth == 3 || pendingWidth == 4 || pendingWidth == 5) ? pendingWidth : 0;
 }
 
 void consoleModeLoadDone()

@@ -6,6 +6,13 @@ void SerialMirror::flushToWebSocket() {
     // (after v111e) the v111e: the page loaded but nothing ever arrived («esperando estado»): the board idles between 10
     // and 14 KB free, so a 14 KB margin silenced the bar and the log for good. The log steps aside at 11 KB, the bar at
     // 10.5 KB, the web's own requests at 10 KB.
+    // (after v155i) in reliable mode (the diagnostics block) a frame that finds the memory low waits for it instead of being lost
+    if (reliable && wsBufferPos > 0) {
+        while (ESP.getFreeHeap() <= 11000 && reliableBudgetMs >= 2) {
+            delay(2);
+            reliableBudgetMs -= 2;
+        }
+    }
     if (wsBufferPos > 0 && ESP.getFreeHeap() > 11000) {
         webSocket.broadcastTXT((uint8_t*)wsBuffer, wsBufferPos);
     }

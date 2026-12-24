@@ -26,6 +26,7 @@ void colorPresetClear();
 void colorPresetStatus();
 // (after v107v) one console's colour and filters to a file and back (see the .cpp)
 void colorPresetExportActive();
+void colorPresetExportAll(); // (after v155h) every console with a saved profile, to /colorexpall.txt
 void colorPresetImportFile();
 
 #endif // COLOR_PRESETS_H

@@ -7,7 +7,10 @@
 #include "../gbs/GBSPhase.h"
 #include "../gbs/tv5725.h"
 #include "Integer1080.h" // v107n: the Líneas row in the data line
-#include "RegTest.h" // (after v111) the register tests of Developer
+#include "ModeTable.h"   // (after v155i) which buttons have a row
+#include "VideoInput.h" // (after v148n) optimizePhaseSP() for the "fase automática" button
+#include "RegTest.h"
+#include "SyncPresets.h" // (after v111) the register tests of Developer
 #include "../clock/ClockTools.h" // (after v111b)
 
 typedef TV5725<GBS_ADDR> GBS;
@@ -103,6 +106,13 @@ void applyImageTuning()
     presetU = GBS::VDS_UCOS_GAIN::read(); // (after v130b) kept for «reiniciar» of the colour profile: this runs before the
     presetV = GBS::VDS_VCOS_GAIN::read(); // saved profile is applied, so these are the firmware's own values
     presetSatValid = true;
+    // (after v148t) the ADC black level the preset loaded is taken here as well, before the saved profile is applied: the base used
+    // to be taken at the first press of a black level button, which comes AFTER the profile has written its own offsets, so
+    // «reiniciar» put the profile's black back (or did nothing without a press) instead of the firmware's
+    offR = GBS::ADC_ROFCTRL::read();
+    offG = GBS::ADC_GOFCTRL::read();
+    offB = GBS::ADC_BOFCTRL::read();
+    offBaseValid = true;
     if (uopt->peakLevel != 1 || uopt->stepLevel != 1 || uopt->adcFilterLevel != 0) {
         writeLevels();
     }
@@ -238,7 +248,7 @@ void nudgeHue(int8_t dir)
     if (n < -21) n = -21;
     hueStep = (int8_t)n;
     writeColourMatrix();
-    SerialM.print(F("[3x4x-v147c] hue "));
+    SerialM.print(F("[3x4x-v155l] hue "));
     SerialM.print(hueStep * 3);
     SerialM.print(F(" degrees (U/V cos "));
     SerialM.print(GBS::VDS_UCOS_GAIN::read());
@@ -261,7 +271,7 @@ void resetHue()
     GBS::VDS_VSIN_GAIN::write(0);
     GBS::VDS_UCOS_GAIN::write(satU);
     GBS::VDS_VCOS_GAIN::write(satV);
-    SerialM.println(F("[3x4x-v147c] hue back to 0 degrees"));
+    SerialM.println(F("[3x4x-v155l] hue back to 0 degrees"));
 }
 
 // (after v130b) «reiniciar» of the colour profile: saturation (Pb/U and Pr/V) and hue back to what the preset loaded.
@@ -278,7 +288,7 @@ void resetSaturationToPreset()
     GBS::VDS_VSIN_GAIN::write(0);
     GBS::VDS_UCOS_GAIN::write(satU);
     GBS::VDS_VCOS_GAIN::write(satV);
-    SerialM.print(F("[3x4x-v147c] saturation back to the preset: U/V "));
+    SerialM.print(F("[3x4x-v155l] saturation back to the preset: U/V "));
     SerialM.print(satU);
     SerialM.print('/');
     SerialM.println(satV);
@@ -297,7 +307,7 @@ void nudgeSaturation(uint8_t which, int8_t delta)
         satV = (uint8_t)(n < 0 ? 0 : (n > 127 ? 127 : n));
     }
     writeColourMatrix();
-    SerialM.print(F("[3x4x-v147c] saturation U/V "));
+    SerialM.print(F("[3x4x-v155l] saturation U/V "));
     SerialM.print(satU);
     SerialM.print('/');
     SerialM.print(satV);
@@ -333,7 +343,7 @@ static void captureAdcOffsetBase()
     offG = GBS::ADC_GOFCTRL::read();
     offB = GBS::ADC_BOFCTRL::read();
     offBaseValid = true;
-    SerialM.print(F("[3x4x-v147c] ADC black level base taken: "));
+    SerialM.print(F("[3x4x-v155l] ADC black level base taken: "));
     SerialM.print(offR);
     SerialM.print('/');
     SerialM.print(offG);
@@ -353,7 +363,7 @@ void resetAdcOffset()
     GBS::ADC_ROFCTRL::write(offR);
     GBS::ADC_GOFCTRL::write(offG);
     GBS::ADC_BOFCTRL::write(offB);
-    SerialM.print(F("[3x4x-v147c] ADC black level back to the base: "));
+    SerialM.print(F("[3x4x-v155l] ADC black level back to the base: "));
     SerialM.print(offR);
     SerialM.print('/');
     SerialM.print(offG);
@@ -376,7 +386,7 @@ void nudgeAdcOffset(uint8_t channel, int8_t delta)
         adco->b_off = clampU8((int)GBS::ADC_BOFCTRL::read() + delta, 255);
         GBS::ADC_BOFCTRL::write(adco->b_off);
     }
-    SerialM.print(F("[3x4x-v147c] ADC black level R/G/B: "));
+    SerialM.print(F("[3x4x-v155l] ADC black level R/G/B: "));
     SerialM.print(GBS::ADC_ROFCTRL::read());
     SerialM.print('/');
     SerialM.print(GBS::ADC_GOFCTRL::read());
@@ -529,9 +539,14 @@ void stepManualPhaseAdc(int8_t delta)
 void resetManualPhaseAdc()
 {
     manualPhaseADC = -1;
-    rto->phaseIsSet = 0; // let the sync watcher choose the phase again
+    // (after v148n) the automatic phase is chosen NOW: the sync watcher only searches it in a short window after the signal locks, so
+    // with a stable picture the button changed nothing and the chip kept the manual value.
+    rto->phaseIsSet = optimizePhaseSP();
+    latchPLLAD();
     saveUserPrefs();
-    SerialM.println(F("ADC phase: automatic"));
+    SerialM.print(F("ADC phase: automatic ("));
+    SerialM.print(rto->phaseADC);
+    SerialM.println(F(" of 31)"));
 }
 
 // v107j: every picture control the web shows with - / + or as a cycle, in one line, so the web can show each value next to
@@ -548,7 +563,7 @@ void imageTuningReport(char *buf, size_t n)
     snprintf(buf, n,
              "v pk=%u st=%u nf=%u pf=%u ph=%d pa=%u br=%u ct=%u bl=%d ga=%u gauto=%u su=%u sv=%u hu=%d "
              "wr=%u wg=%u wb=%u tu=%u tv=%u or=%u og=%u ob=%u sg=%u pkb=%u stb=%u "
-             "hbs=%u hbp=%u dhs=%u dhp=%u dvs=%u dvp=%u hbin=%u vbs=%u vbp=%u ln=%u lna=%u cfg=%u cp=%u",
+             "hbs=%u hbp=%u dhs=%u dhp=%u dvs=%u dvp=%u hbin=%u vbs=%u vbp=%u ln=%u lna=%u cfg=%u cp=%u nm=%u",
              (unsigned)uopt->peakLevel, (unsigned)uopt->stepLevel, (unsigned)uopt->adcFilterLevel,
              (unsigned)GBS::VDS_PK_LB_GAIN::read(), phase, manualPhaseADC >= 0 ? 0u : 1u,
              (unsigned)GBS::VDS_Y_OFST::read(), (unsigned)GBS::VDS_Y_GAIN::read(),
@@ -572,7 +587,9 @@ void imageTuningReport(char *buf, size_t n)
              // v107p: whose picture memory is in use (0 unknown console, 1 Mega Drive, 2 SNES, 3 PC Engine)
              (unsigned)settingsProfile(),
              // (after v107r) a personal profile is loaded: "deshacer borde" then erases nothing and does not ask
-             rto->isCustomPreset ? 1u : 0u);
+             rto->isCustomPreset ? 1u : 0u,
+             // (after v148zs) 1 = this console has modes of ours; 0 = it has no measurements and the factory preset places
+             consoleHasOwnModes() ? 1u : 0u);
     // (after v111) the Developer register tests: selected register, its value, its value before the tests, how many touched
     const size_t used = strlen(buf);
     if (used < n)
@@ -581,4 +598,134 @@ void imageTuningReport(char *buf, size_t n)
     const size_t used2 = strlen(buf);
     if (used2 < n)
         clockToolsReport(buf + used2, n - used2);
+    // (after v148zp) the band of the peaking under test and its three values
+    const size_t used3 = strlen(buf);
+    if (used3 < n)
+        pkBandReport(buf + used3, n - used3);
+    // (after v150) the three switches of the deinterlacer
+    const size_t used4 = strlen(buf);
+    if (used4 < n)
+        regTestDeintReport(buf + used4, n - used4);
+    // (after v150g) the map of the one bit motion indicator, which is what draws the vertical mask
+    const size_t used5 = strlen(buf);
+    if (used5 < n)
+        regTestMask1BitReport(buf + used5, n - used5);
+    // (after v150i) the field bits of the output, which also work in Bob
+    const size_t used6 = strlen(buf);
+    if (used6 < n)
+        regTestVdsFieldReport(buf + used6, n - used6);
+    // (after v152) the coast of the sync, for its control in the Sync block
+    const size_t used7 = strlen(buf);
+    if (used7 < n)
+        syncCoastReport(buf + used7, n - used7);
+    // (after v153o) the phase of the sync processor, for its control in Developer
+    const size_t used8 = strlen(buf);
+    if (used8 < n)
+        syncPhaseReport(buf + used8, n - used8);
+    // (after v153o) whether the 320 / 352 px buttons exist in this mode: the web shows them only where they work
+    const size_t used9 = strlen(buf);
+    if (used9 < n)
+        snprintf(buf + used9, n - used9, " wbt=%u", (unsigned)(widthButtonsAvailable() ? 1 : 0));
+    // (after v155i) which buttons have a row in the table (the console's norm connected now); nothing for a console without rows
+    const size_t used10 = strlen(buf);
+    if (used10 + 24 < n)
+        modeTableRowsReport(buf + used10, n - used10);
+}
+
+// (after v148zp) THE FIVE BANDS OF THE PEAKING, ONE AT A TIME (Developer). The block of the chip splits the enhancement in
+// bands (the selector bits of 3_43 name them by vertical and horizontal band), and each one carries three registers: gain,
+// core (below that level nothing is enhanced, which is what keeps noise out) and limit (how far the reinforcement may
+// overshoot, which is what makes or breaks a halo). The picture controls only move the gains of LB and LH, as they always
+// did; here each value of each band can be tried on its own
+static uint8_t pkBand = 0; // 0 LB, 1 LH, 2 HL, 3 HB, 4 HH
+
+static const char *pkBandName(uint8_t b)
+{
+    switch (b) {
+        case 0: return "LB";
+        case 1: return "LH";
+        case 2: return "HL";
+        case 3: return "HB";
+        default: return "HH";
+    }
+}
+
+static uint8_t pkRead(uint8_t which) // 0 gain, 1 core, 2 limit
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    switch (pkBand) {
+        case 0: return which == 0 ? GBS::VDS_PK_LB_GAIN::read() : which == 1 ? GBS::VDS_PK_LB_CORE::read() : GBS::VDS_PK_LB_CMP::read();
+        case 1: return which == 0 ? GBS::VDS_PK_LH_GAIN::read() : which == 1 ? GBS::VDS_PK_LH_CORE::read() : GBS::VDS_PK_LH_CMP::read();
+        case 2: return which == 0 ? GBS::VDS_PK_HL_GAIN::read() : which == 1 ? GBS::VDS_PK_HL_CORE::read() : GBS::VDS_PK_HL_CMP::read();
+        case 3: return which == 0 ? GBS::VDS_PK_HB_GAIN::read() : which == 1 ? GBS::VDS_PK_HB_CORE::read() : GBS::VDS_PK_HB_CMP::read();
+        default: return which == 0 ? GBS::VDS_PK_HH_GAIN::read() : which == 1 ? GBS::VDS_PK_HH_CORE::read() : GBS::VDS_PK_HH_CMP::read();
+    }
+}
+
+static void pkWrite(uint8_t which, uint8_t v)
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    switch (pkBand) {
+        case 0: which == 0 ? GBS::VDS_PK_LB_GAIN::write(v) : which == 1 ? GBS::VDS_PK_LB_CORE::write(v) : GBS::VDS_PK_LB_CMP::write(v); break;
+        case 1: which == 0 ? GBS::VDS_PK_LH_GAIN::write(v) : which == 1 ? GBS::VDS_PK_LH_CORE::write(v) : GBS::VDS_PK_LH_CMP::write(v); break;
+        case 2: which == 0 ? GBS::VDS_PK_HL_GAIN::write(v) : which == 1 ? GBS::VDS_PK_HL_CORE::write(v) : GBS::VDS_PK_HL_CMP::write(v); break;
+        case 3: which == 0 ? GBS::VDS_PK_HB_GAIN::write(v) : which == 1 ? GBS::VDS_PK_HB_CORE::write(v) : GBS::VDS_PK_HB_CMP::write(v); break;
+        default: which == 0 ? GBS::VDS_PK_HH_GAIN::write(v) : which == 1 ? GBS::VDS_PK_HH_CORE::write(v) : GBS::VDS_PK_HH_CMP::write(v); break;
+    }
+}
+
+void pkBandCycle()
+{
+    pkBand = (uint8_t)((pkBand + 1) % 5);
+    SerialM.print(F("[3x4x] peaking band: "));
+    SerialM.println(pkBandName(pkBand));
+}
+
+// which: 0 gain (0..63), 1 core (0..7), 2 limit (0..31)
+void pkBandStep(uint8_t which, int8_t delta)
+{
+    if (which > 2)
+        return;
+    // (after v148zr) the value wraps round instead of stopping at the end: from the top the next step is 0 and from 0 it is
+    // the top, so each band can be taken to both ends in a couple of presses to see what it does
+    const uint8_t top = which == 0 ? 63 : which == 1 ? 7 : 31;
+    int v = (int)pkRead(which) + delta;
+    if (v < 0)
+        v = top;
+    if (v > (int)top)
+        v = 0;
+    pkWrite(which, (uint8_t)v);
+    SerialM.print(F("[3x4x] peaking "));
+    SerialM.print(pkBandName(pkBand));
+    SerialM.print(which == 0 ? F(" gain ") : which == 1 ? F(" core ") : F(" limit "));
+    SerialM.println(v);
+}
+
+// (after v148zr) the vertical path of the peaking and its line buffer. The presets leave both bypassed (3_4E bit 1 and 3_42
+// bit 6 at 1), and while they are the three bands that need the vertical side (HL, HB, HH) do nothing however much their gain
+// is raised: only the horizontal path is working
+void pkVerticalToggle()
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    const uint8_t v = GBS::VDS_PK_Y_V_BYPS::read() ? 0 : 1;
+    GBS::VDS_PK_Y_V_BYPS::write(v);
+    SerialM.print(F("[3x4x] vertical peaking: "));
+    SerialM.println(v ? F("bypassed") : F("working"));
+}
+
+void pkLineBufToggle()
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    const uint8_t v = GBS::VDS_PK_RAM_BYPS::read() ? 0 : 1;
+    GBS::VDS_PK_RAM_BYPS::write(v);
+    SerialM.print(F("[3x4x] peaking line buffer: "));
+    SerialM.println(v ? F("bypassed") : F("working"));
+}
+
+void pkBandReport(char *buf, size_t n)
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    snprintf(buf, n, " pbb=%u pkg=%u pkc=%u pkl=%u pkv=%u pkr=%u",
+             (unsigned)pkBand, (unsigned)pkRead(0), (unsigned)pkRead(1), (unsigned)pkRead(2),
+             (unsigned)(GBS::VDS_PK_Y_V_BYPS::read() ? 0 : 1), (unsigned)(GBS::VDS_PK_RAM_BYPS::read() ? 0 : 1));
 }

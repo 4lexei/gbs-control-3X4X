@@ -1,10 +1,12 @@
 #include "Integer1080.h"
 #include "ConsoleModes.h"
 #include "../core/Globals.h"
+#include "../core/Version.h" // (after v155i) the version of the total dump header
 #include "../web/SerialMirror.h"
 #include "../gbs/tv5725.h"
 #include "../gbs/GBSController.h"
 #include "../gbs/GBSPhase.h" // (after v108c) clamp and coast after the ADC clock change of the VGA 2 x 2
+#include "ModeTable.h" // (after v153) one template for every console
 #include "VideoScaling.h"
 #include "VideoShifting.h"
 #include "Scanlines.h" // v92: re-kick the RFF buffer after a memory reset
@@ -205,20 +207,12 @@ static void applyIfRecipe()
 // v43: SNES / NES start ~10 px further right than the Mega Drive in 256 px mode (measured, same offset at x4 and x5).
 static bool snesProfile()
 {
-    // v67: the PC Engine shares the SNES pixel clock (both are 21.477 MHz / 4 for a 256 px picture), and its 336 and 512 px
-    // modes are that same clock divided by 3 and by 2, so one scale gives whole columns in all three and the picture is
-    // 1024 px wide in each. Measured on the 256 px grid through the ODV: 4.000 columns per pixel, 1024 px, no uneven column.
-    // So the PC Engine uses the SNES placement until it has measurements of its own.
+    // The PC Engine shares the SNES pixel clock (both are 21.477 MHz / 4 for a 256 px picture), so the profile family is one;
+    // (after v154) the PC Engine's own placement lives in the mode table, not in this file.
     const uint8_t prof = activeConsoleProfile();
     return prof == 2 || prof == 3;
 }
 
-// v72: the PC Engine now has its own measured placement in the 720p modes, so those entries must not fall through to the
-// SNES ones. Measured on the 240p suite 256 px grid, through the ODV:
-//   720p x3 4:3   256 px -> HScale 603 (4.000 columns, 1024 px picture), "320 px" -> 483 (5.000 columns, 1280 px)
-//   720p x3 16:9  256 px -> HScale 804 (3.003 columns, 768 px),          "320 px" -> 603 (4.003 columns, 1024 px)
-// The 1080p x4 (HScale 1023) and 1080p x5 entries were measured too and came out at 4.003 and 5.003 columns, centred,
-// so those keep the shared placement and are not overridden here.
 // GameCube profile (own values, measured from the 2026-11-30 dump of the 240p suite in 720p x3 4:3).
 static bool gcProfile()
 {
@@ -231,6 +225,58 @@ static bool satPalProfile()
     return settingsProfile() == CONSOLE_PROFILE_SATURN &&
            (rto->presetID == 0x13 || rto->presetID == 0x15 || rto->presetID == 0x03 || rto->presetID == 0x05);
 }
+// (after v154f) THE MEMORY OF A MODE AND ITS RESET, IN ONE PLACE. The memory PLL needs a moment to settle after its clock or its
+// phase change, and the SDRAM reset went in the same instant: when the pair had changed, the reset sometimes ran on a clock that
+// had not settled and left a corrupt line across the picture (the registers of the dump were identical to the clean ones), which
+// only went away by choosing the mode again, with the pair already in force. Now a pair that changes waits before the reset
+static bool pceProfile(); // defined below
+static unsigned long g_settleResetAt = 0;
+static uint8_t g_settleResetTries = 0;
+static void memApplyAndReset()
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    const uint8_t clockBefore = GBS::PLL_MS::read();
+    const uint8_t phaseBefore = (uint8_t)((GBS::MEM_INTER_DLYCELL_SEL::read() << 0) | (GBS::MEM_CLK_DLYCELL_SEL::read() << 1) |
+                                          (GBS::MEM_FBK_CLK_DLYCELL_SEL::read() << 2) | (GBS::MEM_PAD_CLK_INVERT::read() << 3));
+    if (!applyMemSettings())
+        return;
+    const uint8_t phaseAfter = (uint8_t)((GBS::MEM_INTER_DLYCELL_SEL::read() << 0) | (GBS::MEM_CLK_DLYCELL_SEL::read() << 1) |
+                                         (GBS::MEM_FBK_CLK_DLYCELL_SEL::read() << 2) | (GBS::MEM_PAD_CLK_INVERT::read() << 3));
+    if (GBS::PLL_MS::read() != clockBefore || phaseAfter != phaseBefore)
+        delay(20);
+    ResetSDRAM();
+    scanlinesAfterSdramReset();
+    // (after v154l) TEST: once the picture has settled the SDRAM is reset once more (integerSettleResetTick). A change of the memory
+    // made by hand from the web resets it on a settled picture and often clears the corrupt line that the reset of the load leaves,
+    // which runs while the sync is still locking. Only the PC Engine and only a 15 kHz source
+    if (pceProfile() && rto->videoStandardInput <= 2) {
+        g_settleResetAt = millis() + 3000;
+        g_settleResetTries = 0;
+    }
+}
+
+// (after v154l) the second reset of the SDRAM, on a settled picture: three seconds after the last placement, and only with the
+// sync stable. If it is not stable yet it waits a second more, up to five times; the mode being changed again moves it forward
+void integerSettleResetTick()
+{
+    if (g_settleResetAt == 0 || (long)(millis() - g_settleResetAt) < 0)
+        return;
+    if (rto->outModeHdBypass || rto->sourceDisconnected || !rto->boardHasPower || rto->videoStandardInput == 0 ||
+        rto->noSyncCounter != 0) {
+        if (++g_settleResetTries >= 5)
+            g_settleResetAt = 0;
+        else
+            g_settleResetAt = millis() + 1000;
+        return;
+    }
+    g_settleResetAt = 0;
+    ResetSDRAM();
+    scanlinesAfterSdramReset();
+    SerialM.println(F("[3x4x-v154l] SDRAM reset once more on the settled picture"));
+}
+
+// (after v154) the PC Engine's modes are rows of the mode table (ModeTable.cpp); the old per-console placement code is gone.
+// What is left here for it is shared infrastructure: the profile test, the width buttons, the memory defaults.
 static bool pceProfile()
 {
     return activeConsoleProfile() == 3;
@@ -239,6 +285,23 @@ static bool pceProfile()
 // v62: which console profile is in force. 1 = Mega Drive, 2 = SNES / NES, 3 = PC Engine.
 // PC Engine shares the Mega Drive dot clock, so it uses the Mega Drive values until its own are measured:
 // it is a profile of its own only so that it can be given different values later (and so the status bar names it).
+// (after v148zs) the console in force the last time one was known, for the moments when the detection recognises nothing: it
+// used to fall back to the Mega Drive's placement, so a detection that dropped mid-game changed the picture. Now it carries
+// on with the console that was in use. 0 until the first one of a session
+static uint8_t lastKnownProfile = 0;
+
+// (after v148zs) RULE: the consoles with no measurements of their own (the filler profiles chosen by hand: PlayStation, N64,
+// NES, Master System, Neo Geo, 3DO, Jaguar, PS2, Xbox, Wii, Others) no longer borrow the Mega Drive's placement. They have no
+// modes of ours: their picture is the one the factory preset gives, and only the colour, the filters, the memory, the edges
+// and the sync state are theirs. The measured ones are the Mega Drive, the SNES, the PC Engine, the Saturn, the Dreamcast and
+// the GameCube
+bool consoleHasOwnModes()
+{
+    const uint8_t prof = settingsProfile();
+    return prof == 0 || prof == 1 || prof == 2 || prof == 3 || prof == CONSOLE_PROFILE_SATURN ||
+           prof == CONSOLE_PROFILE_DREAMCAST || prof == CONSOLE_PROFILE_GAMECUBE;
+}
+
 uint8_t activeConsoleProfile()
 {
     // (after v107v) the profiles without measurements (4..17, see consoleProfileName) place the picture as an unknown
@@ -251,7 +314,10 @@ uint8_t activeConsoleProfile()
         return 2; // SNES / NES
     if (rto->consoleDetected == 2)
         return 3; // PC Engine
-    return 1;     // Mega Drive (and anything else)
+    // (after v148zs) nothing recognised: the last console that was in use, and the Mega Drive only if there was none yet
+    if (lastKnownProfile != 0)
+        return (lastKnownProfile >= CONSOLE_PROFILE_FIRST_EMPTY) ? 1 : lastKnownProfile;
+    return 1;
 }
 
 // v107p: whose picture memory is in use (ColorPresets): the chosen profile, or in auto the detected console, with 0 for a
@@ -274,20 +340,50 @@ const char *consoleProfileName(uint8_t prof)
 
 uint8_t settingsProfile()
 {
-    if (uopt->consoleProfile != 0)
+    // (after v148zs) every console that is known is remembered here, which is what the fallback below and
+    // activeConsoleProfile() use when the detection stops recognising anything
+    if (uopt->consoleProfile != 0) {
+        lastKnownProfile = uopt->consoleProfile;
         return uopt->consoleProfile;
-    if (rto->consoleDetected == 1)
+    }
+    if (rto->consoleDetected == 1) {
+        lastKnownProfile = 2;
         return 2;
-    if (rto->consoleDetected == 2)
+    }
+    if (rto->consoleDetected == 2) {
+        lastKnownProfile = 3;
         return 3;
-    if (rto->consoleDetected == 3)
-        return CONSOLE_PROFILE_DREAMCAST; // (after v107w) recognised by Auto: 576i / 480i at its own field rates
-    if (rto->consoleDetected == 4)
-        return CONSOLE_PROFILE_GAMECUBE; // (after v140i) recognised by Auto: the GameCube in 240p straight to the GBS
-    if (rto->consoleDetected == 5)
-        return CONSOLE_PROFILE_SATURN; // (after v143) recognised by Auto: the PAL Saturn in 288p
+    }
+    if (rto->consoleDetected == 3) {
+        lastKnownProfile = CONSOLE_PROFILE_DREAMCAST; // (after v107w) recognised by Auto: 576i / 480i at its own field rates
+        return CONSOLE_PROFILE_DREAMCAST;
+    }
+    if (rto->consoleDetected == 4) {
+        lastKnownProfile = CONSOLE_PROFILE_GAMECUBE; // (after v140i) recognised by Auto: the GameCube in 240p straight to the GBS
+        return CONSOLE_PROFILE_GAMECUBE;
+    }
+    if (rto->consoleDetected == 5) {
+        lastKnownProfile = CONSOLE_PROFILE_SATURN; // (after v143) recognised by Auto: the PAL Saturn in 288p
+        return CONSOLE_PROFILE_SATURN;
+    }
+    // (after v148zs) nothing recognised: the settings of the console that was in use, so a detection that drops mid-game
+    // does not change colours, filters, memory or edges either
+    if (lastKnownProfile != 0)
+        return lastKnownProfile;
     return rto->consoleIsMd ? 1 : 0;
 }
+
+uint8_t consoleSlot()
+{
+    const uint8_t prof = settingsProfile();
+    return (prof < CONSOLE_PROFILE_COUNT) ? prof : 0;
+}
+
+const char *consoleSlotName(uint8_t slot)
+{
+    return (slot == 0 || slot >= CONSOLE_PROFILE_COUNT) ? "unknown console" : consoleProfileName(slot);
+}
+
 
 // (after v107z) see dcSignal() in Integer1080.h
 static bool vpIsInterlaced(uint16_t v)
@@ -311,6 +407,9 @@ void interlaceNote(uint16_t vperiodIf)
     } else if (++ilCount >= 2) { // two readings in a row, as the sync watcher does for the deinterlacer
         ilState = il;
         ilCount = 0;
+        // (after v148zj) nothing is written on a change of field mode. Touching the scale here (v148zf), touching it with the
+        // parity of the HT (v148zh) and rewriting the whole window (v148zi) all corrupted the 352 px of the 720p x3 4:3 at
+        // 60 Hz, the last two beyond recovery. Without any of it that mode comes through the 240p <-> 480i changes well
     }
 }
 
@@ -485,7 +584,7 @@ bool integer1080ClockLive(bool narrow)
     updateClampPosition();
     updateCoastPosition(0);
     uopt->integer1080Narrow = narrow ? 1 : 0;
-    SerialM.print(F("[3x4x-v147c] 1080p x4: ADC clock "));
+    SerialM.print(F("[3x4x-v155l] 1080p x4: ADC clock "));
     SerialM.print(md);
     SerialM.println(narrow ? F(" (80 %, 256 px) changed in place, no reload") : F(" (normal) changed in place, no reload"));
     return true;
@@ -498,102 +597,11 @@ bool integer1080ClockLive(bool narrow)
 // NTSC 1031 / 135 as at the start (the choice), PAL the PAL x4 one, so the shapes and the widths never jump.
 static void md43Measured(uint16_t nativeWidth)
 {
-    if (!tv43Active() || gcProfile() || satPalProfile()) // the GameCube / the Saturn write their own 4:3
+    if (!tv43Active() || gcProfile() || satPalProfile() || pceProfile()) // the GameCube / the Saturn / the PC Engine write their own 4:3 (table rows)
         return;
     const bool pal = (rto->presetID == 0x15);
     const bool w256 = pal ? (uopt->sizeStep == 0) : (nativeWidth == 256);
     uint16_t hs, hbst, hbsp, dst, dsp, hbin;
-    // (after v120) PC Engine, NTSC only, 2026-11-21. Worked out from THE 1080p x4 16:9 grid of that day
-    // (320 button): 60.0 output px per 12 px cell = 5.000 columns exactly at HScale 1023, window 874 units = 1201 px,
-    // centre 959.5 (the edges crop about 16 px of console each side). A set in 4:3 squeezes the line to 0.75, so the
-    // picture is drawn wider here to come out right: 256 px button = 5.333 columns (4.000 once squeezed, whole pixels),
-    // 320 px button = 6.667 (5.000 once squeezed: exactly the current size). HScale = 5.000 * 1023 / columns; the
-    // windows keep the centre (846) and the crop, scaled by the same factor, and the 145-unit gap between HB_SP and
-    // DIS_HB_SP. Vertical its own, 1066 / 109 in every width ( of that day).
-    // 320 px CONFIRMED by the dump of 2026-11-21 06:25: 80.03 output px per 12 px cell = 6.669 columns (5.000 once the
-    // set squeezes it), window 1601 px centred on 960.0; the only thing to move was IF HBIN, 212 -> 264, because
-    // the wider window uncovered a strip of garbage on the left that the 16:9 edges used to hide.
-    // Both widths measured on 2026-11-21 and fixed here.
-    // (after v123e) the PC Engine's 1080p x5 «4:3». Its 16:9 measured on 2026-11-22: CRT HScale 818 = 6.257 columns
-    // (constant 5118), 256 px HScale 1023 = 5.000. A set in 4:3 squeezes to 0.75, so: CRT 6.25 / 0.75 = 8.333 columns =
-    // HScale 614 (overflows the 4:3 screen a little, on purpose), 256 px 5 / 0.75 = 6.667 columns = HScale 768 (5 square
-    // ones once squeezed). Windows, vertical and input start are the 16:9 ones for now: CALCULATED SCALE, to be opened with the
-    // windows with the captures. Grid cells expected in the capture: 100 px CRT, 80 px 256 (75 / 60 in the 4:3 canvas).
-    if (pceProfile() && uopt->integer1080 == 4) {
-        if (w256) { hs = 768; hbst = 1501; hbsp = 78; dst = 1501; dsp = 188; hbin = 210; } // (after v126c) the 22:17 dump (CsVT 272): 1493 / 1493/196 before; // 256 measured by Alexei (80 px square cells in 4:3 canvas)
-        else      { hs = 614; hbst = 1545; hbsp = 1564; dst = 1545; dsp = 146; hbin = 286; } // (after v126c) the 22:17 dump confirms 286 with the recipe locked right (22:14 was a CsVT-273 lock); (after v123f) the 09:54 move, HBIN 276 before // CRT measured by Alexei (75 px cells in 4:3 canvas)
-        // (after v130g) PAL: the NTSC placement carried over like the rest of the PAL 1080p path: scale as it is, windows x 0.8975,
-        // HBIN x 0.896, vertical as it is, IF VB + 52. ESTIMATES until the PAL dumps.
-        uint16_t ifVb = 52;
-        if (pal) {
-            hbst = (uint16_t)(((uint32_t)hbst * 8975 + 5000) / 10000);
-            hbsp = (uint16_t)(((uint32_t)hbsp * 8975 + 5000) / 10000);
-            dst = (uint16_t)(((uint32_t)dst * 8975 + 5000) / 10000);
-            dsp = (uint16_t)(((uint32_t)dsp * 8975 + 5000) / 10000);
-            hbin = (uint16_t)(((uint32_t)hbin * 896 + 500) / 1000);
-            ifVb = 104;
-        }
-        if (!tr.md43)
-            md43Snap();
-        GBS::VDS_HSCALE::write(hs);
-        GBS::VDS_HSCALE_BYPS::write(0);
-        GBS::VDS_VSCALE::write(409);
-        GBS::VDS_VSCALE_BYPS::write(0);
-        GBS::VDS_HB_ST::write(hbst);
-        GBS::VDS_HB_SP::write(hbsp);
-        GBS::VDS_DIS_HB_ST::write(dst);
-        GBS::VDS_DIS_HB_SP::write(dsp);
-        GBS::IF_HBIN_ST::write(0);
-        GBS::IF_HBIN_SP::write(hbin);
-        GBS::VDS_DIS_VB_ST::write(1120);
-        GBS::VDS_DIS_VB_SP::write(40);
-        GBS::IF_VB_ST::write(ifVb);
-        GBS::IF_VB_SP::write((uint16_t)(ifVb + 2));
-        SerialM.print(pal ? F("[3x4x-v147c] 1080p x5 PAL | 4:3 | PC Engine | the NTSC placement carried over (ESTIMATE) | ") : F("[3x4x-v147c] 1080p x5 | 4:3 | PC Engine | "));
-        SerialM.println(w256 ? F("256 px") : F("320 px"));
-        return;
-    }
-    if (pceProfile()) {
-        // 256 px on the same normal clock as the 320 px (see narrowWanted). MEASURED on 2026-11-21 10:16 from
-        // the 320 button at HScale 959: cells of 64.0 px exactly = 5.333 columns (4.000 whole ones once the set squeezes
-        // it), picture 1282 px centred on 958.5, and the same height as the 320 px.
-        if (w256) { hs = 959; hbst = 1311; hbsp = 207; dst = 1311; dsp = 379; hbin = 178; }
-        else      { hs = 767; hbst = 1429; hbsp = 119; dst = 1429; dsp = 264; hbin = 264; }
-        // (after v124e) the new 320 / 352 px buttons, measured on 2026-11-23 (85.4 px cells in the signal = 64 in the
-        // 4:3 canvas, square; both centred on 960). Vertical 1064 / 103 in both (the dumps).
-        const uint8_t mid = rto->integer1080Centered;
-        if (mid == 3) { hs = 719; hbst = 1489; hbsp = 47; dst = 1489; dsp = 202; hbin = 226; }
-        if (mid == 4) { hs = 719; hbst = 1498; hbsp = 47; dst = 1498; dsp = 192; hbin = 226; } // (after v126c) the 22:10 dump, border closed (HB 1538, DIS 1546/144 before)
-        // (after v130g) PAL: as the x5 above (windows x 0.8975, HBIN x 0.896, scale and vertical as they are, IF VB + 52). ESTIMATES.
-        uint16_t ifVb = 27;
-        if (pal) {
-            hbst = (uint16_t)(((uint32_t)hbst * 8975 + 5000) / 10000);
-            hbsp = (uint16_t)(((uint32_t)hbsp * 8975 + 5000) / 10000);
-            dst = (uint16_t)(((uint32_t)dst * 8975 + 5000) / 10000);
-            dsp = (uint16_t)(((uint32_t)dsp * 8975 + 5000) / 10000);
-            hbin = (uint16_t)(((uint32_t)hbin * 896 + 500) / 1000);
-            ifVb = 79;
-        }
-        if (!tr.md43)
-            md43Snap();
-        GBS::VDS_HSCALE::write(hs);
-        GBS::VDS_HSCALE_BYPS::write(0);
-        GBS::VDS_VSCALE::write(512);
-        GBS::VDS_VSCALE_BYPS::write(0);
-        GBS::VDS_HB_ST::write(hbst);
-        GBS::VDS_HB_SP::write(hbsp);
-        GBS::VDS_DIS_HB_ST::write(dst);
-        GBS::VDS_DIS_HB_SP::write(dsp);
-        GBS::IF_HBIN_ST::write(0);
-        GBS::IF_HBIN_SP::write(hbin);
-        GBS::VDS_DIS_VB_ST::write(mid >= 3 ? 1064 : 1066); // the PC Engine's own 1080p x4 border, 2026-11-21: the same in every width
-        GBS::VDS_DIS_VB_SP::write(103); // (after v126c) every width 103: the dumps of 22:09 (256) and 22:11 (CRT) with the new recipe, 109 before
-        GBS::IF_VB_ST::write(ifVb);
-        GBS::IF_VB_SP::write((uint16_t)(ifVb + 2));
-        SerialM.print(pal ? F("[3x4x-v147c] 1080p x4 PAL | 4:3 | PC Engine | the NTSC placement carried over (ESTIMATE) | ") : F("[3x4x-v147c] 1080p x4 | 4:3 | PC Engine | "));
-        SerialM.println(mid == 3 ? F("320 px whole pixels") : mid == 4 ? F("352 px whole pixels") : w256 ? F("256 px") : F("CRT"));
-        return;
-    }
     if (activeConsoleProfile() == 2 && uopt->integer1080 == 4) {
         // (after v127g) 2026-11-25: the SNES 1080p x5 «4:3» (256 px and CRT), built from THE two 16:9 modes
         // (256: HScale 1023 bypassed, DIS 1328/373, HB 1328/272, HBIN 242; CRT: HScale 818, DIS 1436/265, HB 1436/144,
@@ -639,7 +647,7 @@ static void md43Measured(uint16_t nativeWidth)
         GBS::VDS_DIS_VB_SP::write(40);
         GBS::IF_VB_ST::write(pal ? 90 : 38); // (after v127g) the two 4:3 dumps: 38/40 (PAL + 52)
         GBS::IF_VB_SP::write(pal ? 92 : 40);
-        SerialM.print(F("[3x4x-v147c] 1080p x5 | 4:3 | SNES | "));
+        SerialM.print(F("[3x4x-v155l] 1080p x5 | 4:3 | SNES | "));
         SerialM.println(w256 ? F("256 px, the measured placement") : F("CRT, the measured placement"));
         return;
     }
@@ -687,7 +695,7 @@ static void md43Measured(uint16_t nativeWidth)
         GBS::VDS_DIS_VB_SP::write(pal ? 42 : 40);
         GBS::IF_VB_ST::write(pal ? 90 : 38);
         GBS::IF_VB_SP::write(pal ? 92 : 40);
-        SerialM.print(F("[3x4x-v147c] 1080p x5 | 4:3 | Mega Drive "));
+        SerialM.print(F("[3x4x-v155l] 1080p x5 | 4:3 | Mega Drive "));
         SerialM.print(pal ? F("PAL | ") : F("NTSC | "));
         SerialM.println(w256 ? F("256 px, calculated placement") : F("320 px, calculated placement"));
         return;
@@ -758,7 +766,7 @@ static void md43Measured(uint16_t nativeWidth)
             GBS::IF_HB_ST2::write(w256 ? 844 : 896);
             GBS::IF_HB_SP2::write(104);
         }
-        SerialM.print(F("[3x4x-v147c] 1080p x4 | 4:3 | SNES | "));
+        SerialM.print(F("[3x4x-v155l] 1080p x4 | 4:3 | SNES | "));
         SerialM.println(w256 ? F("256 px, the measured placement") : F("CRT, the measured placement"));
         return;
     }
@@ -788,7 +796,7 @@ static void md43Measured(uint16_t nativeWidth)
     GBS::VDS_VB_SP::write(pal ? 82 : 96);
     GBS::IF_VB_ST::write(pal ? 59 : 12);
     GBS::IF_VB_SP::write(pal ? 61 : 14);
-    SerialM.print(F("[3x4x-v147c] 1080p x4 | 4:3 | Mega Drive "));
+    SerialM.print(F("[3x4x-v155l] 1080p x4 | 4:3 | Mega Drive "));
     SerialM.print(pal ? F("PAL | ") : F("NTSC | "));
     SerialM.println(w256 ? F("256 px, whole pixels once the set is in 4:3 | measured placement")
                          : F("320 px (a 256 px game at its CRT size) | measured placement"));
@@ -828,7 +836,7 @@ static void dcVga2x2()
     GBS::VDS_VB_SP::write(65);
     GBS::IF_VB_ST::write(12);
     GBS::IF_VB_SP::write(14);
-    SerialM.print(F("[3x4x-v147c] 1080p | 16:9 | Dreamcast VGA | 2 x 2 | ADC clock "));
+    SerialM.print(F("[3x4x-v155l] 1080p | 16:9 | Dreamcast VGA | 2 x 2 | ADC clock "));
     SerialM.print(dcVgaStockMd);
     SerialM.print(F(" -> "));
     SerialM.print(md);
@@ -864,8 +872,8 @@ static void dcVga720()
     GBS::IF_VB_SP::write(29);
     GBS::IF_HB_ST2::write(w43 ? 51 : 72); // 16:9: the centring with Sonic, 14:49 (was 78 / 174)
     GBS::IF_HB_SP2::write(w43 ? 147 : 168);
-    SerialM.println(w43 ? F("[3x4x-v147c] 720p x3 | 4:3 | Dreamcast VGA | 2 columns x 1.5 lines, the whole width | measured placement")
-                        : F("[3x4x-v147c] 720p x3 | 16:9 | Dreamcast VGA | 1.5 columns x 1.5 lines | measured placement"));
+    SerialM.println(w43 ? F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast VGA | 2 columns x 1.5 lines, the whole width | measured placement")
+                        : F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast VGA | 1.5 columns x 1.5 lines | measured placement"));
 }
 
 void dcVga1080Apply()
@@ -898,7 +906,7 @@ void dcVga1080Apply()
     GBS::IF_HB_SP2::write(185);
     GBS::IF_HSYNC_RST::write(1279); // Rama's own, in case a 2 x 2 was on before
     GBS::IF_LINE_SP::write(1344);
-    SerialM.println(F("[3x4x-v147c] 1080p | 4:3 | Dreamcast VGA | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider | measured placement"));
+    SerialM.println(F("[3x4x-v155l] 1080p | 4:3 | Dreamcast VGA | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider | measured placement"));
 }
 
 // His measured states, written absolute on top of whatever the mode's own path placed (the Dreamcast places as the
@@ -977,7 +985,7 @@ static bool dc1080Measured()
     }
     if (!what)
         return false;
-    SerialM.print(F("[3x4x-v147c] 1080p | Dreamcast "));
+    SerialM.print(F("[3x4x-v155l] 1080p | Dreamcast "));
     SerialM.print(what);
     SerialM.println(F(" | measured placement"));
     return true;
@@ -1012,220 +1020,10 @@ static void gcClock(uint16_t md, uint16_t hrst, uint16_t st2)
     INT1080_SET(GBS::IF_HB_ST2, ifHbSt2, st2);
 }
 
-// (after v141) THE PC ENGINE: the ADC clock a whole multiple of its pixel too. Its 256 px dot clock puts 341 pixels on a line
-// (341 x 7 = 2387), its 320 / 352 px one 455 (455 x 5 = 2275): every console pixel on exactly 7 or 5 samples. 720p x3 only,
-// NTSC only (no PC Engine runs at 50 Hz; the PAL entries stay as they were), on a 15 kHz source. The 4:3 of the 320 / 352 px
-// buttons keeps the stock clock: at 2275 it showed the old faults. Line values from the dumps of 2026-12-04 / 05.
-static void pceClock(uint16_t md, uint16_t hrst, uint16_t st2, uint16_t sp2)
-{
-    gcClock(md, hrst, st2);
-    GBS::IF_HB_SP2::write(sp2);
-}
-
-// (after v142) THE SATURN IN PAL 50 Hz, 1080p x4 / x5, 16:9 and 4:3: the dumps of 2026-12-07 (PAL Saturn, 320 px grid of the
-// 240p suite through a Saroo), cells square and centred. ADC clock 2135 = 427 x 5 (the Saturn's 320 px line holds ~427
-// pixels, as the GameCube's). The x5 4:3 (HScale 584) is clean on the Saturn at this clock.
-//            HScale VScale  HB          DIS HB      DIS VB     IF VB   HBIN
-//  x4 16:9    975    512   1323/177    1191/307   1063/97    65/67   126
-//  x4 4:3     730    512   1386/1419   1322/179   1065/97    65/67    90
-//  x5 16:9    778    410   1286/38     1286/216   1120/42    96/98   112
-//  x5 4:3     584    410   1390/1416   1416/116   1120/42    95/97   290
-static void sat1080Write(bool x5)
-{
-    const bool tv = tv43Active();
-    // (after v147) the ADC clock is set ONCE, straight to the one of the width: with 352 px it went 2135 and then 2275 a moment
-    // later, two relocks in a row, and in the x5 at 60 Hz that lost the sync (green screen, and the console's last mode
-    // brought back the x4). The blocks below still set their own line values; the clock itself no longer moves twice.
-    if (rto->integer1080Centered == 4)
-        pceClock(2275, 1137, 1084, 104);
-    else
-        gcClock(2135, 1067, 1014);
-    GBS::IF_HB_SP2::write(104);
-    GBS::VDS_HSCALE::write(x5 ? (tv ? 584 : 780) : (tv ? 731 : 975)); // (after v144) 778 -> 780 and 730 -> 731: 5.00 and 4.00 columns exact
-    GBS::VDS_HSCALE_BYPS::write(0);
-    GBS::VDS_VSCALE::write(x5 ? 410 : 512);
-    GBS::VDS_VSCALE_BYPS::write(0);
-    GBS::VDS_HB_ST::write(x5 ? (tv ? 1390 : 1286) : (tv ? 1386 : 1323));
-    GBS::VDS_HB_SP::write(x5 ? (tv ? 1416 : 38) : (tv ? 1419 : 177));
-    GBS::VDS_DIS_HB_ST::write(x5 ? (tv ? 1416 : 1286) : (tv ? 1322 : 1191));
-    GBS::VDS_DIS_HB_SP::write(x5 ? (tv ? 116 : 216) : (tv ? 179 : 307));
-    GBS::VDS_DIS_VB_ST::write(x5 ? 1120 : (tv ? 1062 : 1063)); // (after v146b) x4 4:3 checked at 731: 1065/97 -> 1062/100
-    GBS::VDS_DIS_VB_SP::write(x5 ? 42 : (tv ? 100 : 97));
-    GBS::IF_VB_ST::write(x5 ? (tv ? 95 : 96) : 65);
-    GBS::IF_VB_SP::write(x5 ? (tv ? 97 : 98) : 67);
-    GBS::IF_HBIN_ST::write(0);
-    GBS::IF_HBIN_SP::write(x5 ? (tv ? 290 : 112) : (tv ? 88 : 126)); // x4 4:3: HBIN 90 -> 88 at 731
-    // (after v144) 352 px, PAL 1080p x4 16:9: ADC 2275 = 455 x 5 (HScale 974; 1820 = 455 x 4 needs 779 and the picture
-    // breaks below ~803). Cells 64.0 x 63.7 (4.00 columns), centred within ~3 px
-    if (rto->presetID == 0x15 && rto->integer1080Centered == 4 && !x5 && !tv) {
-        pceClock(2275, 1137, 1082, 104);
-        GBS::VDS_HSCALE::write(974);
-        GBS::VDS_HB_ST::write(1370);
-        GBS::VDS_HB_SP::write(150);
-        GBS::VDS_DIS_HB_ST::write(1223); // (after v147) DIS HB 1227/271 -> 1223/279, DIS VB 1099/99 -> 1074/88
-        GBS::VDS_DIS_HB_SP::write(279);
-        GBS::VDS_DIS_VB_ST::write(1074);
-        GBS::VDS_DIS_VB_SP::write(88);
-        GBS::IF_VB_ST::write(64);
-        GBS::IF_VB_SP::write(66);
-        GBS::IF_HBIN_SP::write(146); // centred by hand (148 before)
-    }
-    // (after v145) 352 px, PAL 1080p x5 16:9: 778 gave 80.18 px cells (5.01 columns), 780 for 5.00; centred
-    if (rto->presetID == 0x15 && rto->integer1080Centered == 4 && x5 && !tv) {
-        pceClock(2275, 1137, 1084, 104);
-        GBS::VDS_HSCALE::write(780);
-        GBS::VDS_HB_ST::write(1286);
-        GBS::VDS_HB_SP::write(7);
-        GBS::VDS_DIS_HB_ST::write(1380);
-        GBS::VDS_DIS_HB_SP::write(123);
-        GBS::VDS_DIS_VB_ST::write(1119);
-        GBS::VDS_DIS_VB_SP::write(37); // (after v147) 51 -> 37, IF VB 100/102 -> 96/98: recentred in height
-        GBS::IF_VB_ST::write(96);
-        GBS::IF_VB_SP::write(98);
-        GBS::IF_HBIN_SP::write(136);
-    }
-    // (after v145) 352 px, PAL 1080p x5 4:3: the values that came out clean after a long search (HScale 585 = the x4 4:3 731
-    // x 4/5; SP2 174 was part of it). Not confirmed on the 352 grid
-    if (rto->presetID == 0x15 && rto->integer1080Centered == 4 && x5 && tv) {
-        pceClock(2275, 1137, 1084, 174);
-        GBS::VDS_HSCALE::write(585);
-        GBS::VDS_HB_ST::write(1438);
-        GBS::VDS_HB_SP::write(21);
-        GBS::VDS_DIS_HB_ST::write(1438);
-        GBS::VDS_DIS_HB_SP::write(56);
-        GBS::VDS_DIS_VB_ST::write(1120);
-        GBS::VDS_DIS_VB_SP::write(42);
-        GBS::IF_VB_ST::write(96);
-        GBS::IF_VB_SP::write(98);
-        GBS::IF_HBIN_SP::write(268);
-    }
-    // (after v145) 352 px, PAL 1080p x4 4:3, measured with the 352 grid: 730 gave 64.08 px cells (4.005 columns), 731 for
-    // 4.00; the 22 columns fit the 1440 px canvas whole, centred
-    if (rto->presetID == 0x15 && rto->integer1080Centered == 4 && !x5 && tv) {
-        pceClock(2275, 1137, 1084, 104);
-        GBS::VDS_HSCALE::write(731);
-        GBS::VDS_HB_ST::write(1361);
-        GBS::VDS_HB_SP::write(1397);
-        GBS::VDS_DIS_HB_ST::write(1380);
-        GBS::VDS_DIS_HB_SP::write(123);
-        GBS::VDS_DIS_VB_ST::write(1061);
-        GBS::VDS_DIS_VB_SP::write(99);
-        GBS::IF_VB_ST::write(65);
-        GBS::IF_VB_SP::write(67);
-        GBS::IF_HBIN_SP::write(128);
-    }
-    // (after v143c) THE SATURN PAL AT 60 Hz: the NTSC 1080p output line is longer, so its own measured values (2026-12-07,
-    // 1920 x 1080 capture, cells 64.0 x 63.7, centred). The modes not measured yet keep the 50 Hz values.
-    // (after v146b) 352 px at 60 Hz, 1080p x4 16:9: ADC 2275 = 455 x 5; 869 gave 64.13 px cells (4.008 columns), 871 for 4.00.
-    // Centred. (The other 352 modes at 60 Hz keep the 320 values until measured.)
-    if (rto->presetID == 0x05 && rto->integer1080Centered == 4 && !x5 && !tv) {
-        pceClock(2275, 1137, 1084, 104);
-        GBS::VDS_HSCALE::write(871);
-        GBS::VDS_HB_ST::write(1381);
-        GBS::VDS_HB_SP::write(168);
-        GBS::VDS_DIS_HB_ST::write(1389);
-        GBS::VDS_DIS_HB_SP::write(320);
-        GBS::VDS_DIS_VB_ST::write(1063);
-        GBS::VDS_DIS_VB_SP::write(97);
-        GBS::IF_VB_ST::write(15);
-        GBS::IF_VB_SP::write(17);
-        GBS::IF_HBIN_SP::write(110); // recentred by hand at 871
-    } else if (rto->presetID == 0x05 && rto->integer1080Centered == 4 && !x5 && tv) {
-        // 352 px at 60 Hz, 1080p x4 4:3: 652 gave 64.1 px cells (4.006 columns), 653 for 4.00. Centred
-        pceClock(2275, 1137, 1084, 104);
-        GBS::VDS_HSCALE::write(653);
-        GBS::VDS_HB_ST::write(1549);
-        GBS::VDS_HB_SP::write(1561);
-        GBS::VDS_DIS_HB_ST::write(1549);
-        GBS::VDS_DIS_HB_SP::write(156);
-        GBS::VDS_DIS_VB_ST::write(1063);
-        GBS::VDS_DIS_VB_SP::write(97);
-        GBS::IF_VB_ST::write(15);
-        GBS::IF_VB_SP::write(17);
-        GBS::IF_HBIN_SP::write(98);
-    } else if (rto->presetID == 0x05 && !x5) {
-        // 16:9: 870, cells 64.0 x 63.7; 4:3 (1440 x 1080 capture): 653, cells 63.97 x 63.7 (4.00 columns). Both centred.
-        GBS::VDS_HSCALE::write(tv ? 653 : 870);
-        GBS::VDS_HB_ST::write(tv ? 1490 : 1336);
-        GBS::VDS_HB_SP::write(tv ? 1612 : 196);
-        GBS::VDS_DIS_HB_ST::write(tv ? 1495 : 1336);
-        GBS::VDS_DIS_HB_SP::write(tv ? 208 : 364);
-        GBS::VDS_DIS_VB_ST::write(1063);
-        GBS::VDS_DIS_VB_SP::write(97);
-        GBS::IF_VB_ST::write(15);
-        GBS::IF_VB_SP::write(17);
-        GBS::IF_HBIN_SP::write(tv ? 94 : 92);
-    }
-    // (after v146b) 352 px at 60 Hz, 1080p x5 16:9: ADC 2275, HScale 696: cells 80.05 px (5.00 columns), centred
-    if (rto->presetID == 0x05 && rto->integer1080Centered == 4 && x5 && !tv) {
-        pceClock(2275, 1137, 1084, 104);
-        GBS::VDS_HSCALE::write(696);
-        GBS::VDS_HB_ST::write(1515);
-        GBS::VDS_HB_SP::write(21);
-        GBS::VDS_DIS_HB_ST::write(1515);
-        GBS::VDS_DIS_HB_SP::write(191);
-        GBS::VDS_DIS_VB_ST::write(1119);
-        GBS::VDS_DIS_VB_SP::write(33);
-        GBS::IF_VB_ST::write(38);
-        GBS::IF_VB_SP::write(40);
-        GBS::IF_HBIN_SP::write(124);
-    } else if (rto->presetID == 0x05 && rto->integer1080Centered == 4 && x5 && tv) {
-        // (after v146b) 352 px at 60 Hz, 1080p x5 4:3: EXPERIMENTAL, as the 320 one (a stray line now and then). ADC 2275,
-        // HScale 524 (521 gave 80.4 px cells, 5.03 columns), centred
-        pceClock(2275, 1137, 1084, 104);
-        GBS::VDS_HSCALE::write(524);
-        GBS::VDS_HB_ST::write(1490);
-        GBS::VDS_HB_SP::write(1526);
-        GBS::VDS_DIS_HB_ST::write(1595);
-        GBS::VDS_DIS_HB_SP::write(143);
-        GBS::VDS_DIS_VB_ST::write(1119);
-        GBS::VDS_DIS_VB_SP::write(33);
-        GBS::IF_VB_ST::write(38);
-        GBS::IF_VB_SP::write(40);
-        GBS::IF_HBIN_SP::write(276);
-    } else
-    // (after v143c) x5 16:9 at 60 Hz, measured: cells 80.0 x 80.0 (5 columns), centred
-    if (rto->presetID == 0x05 && x5 && !tv) {
-        GBS::VDS_HSCALE::write(696);
-        GBS::VDS_HB_ST::write(1487);
-        GBS::VDS_HB_SP::write(69);
-        GBS::VDS_DIS_HB_ST::write(1495);
-        GBS::VDS_DIS_HB_SP::write(259);
-        GBS::VDS_DIS_VB_ST::write(1119);
-        GBS::VDS_DIS_VB_SP::write(33);
-        GBS::IF_VB_ST::write(37); // (after v147) 27/29 -> 37/39, recentred in height
-        GBS::IF_VB_SP::write(39);
-        GBS::IF_HBIN_SP::write(122);
-    }
-    // (after v143c) x5 4:3 at 60 Hz: EXPERIMENTAL. The placement as left by hand on 2026-12-07; at this HScale the memory
-    // could not keep up (broken lines and an unstable picture) at any RAM clock tried, so the web marks the button
-    if (rto->presetID == 0x05 && x5 && tv) {
-        GBS::VDS_HSCALE::write(521);
-        GBS::VDS_HB_ST::write(1566);
-        GBS::VDS_HB_SP::write(17);
-        GBS::VDS_DIS_HB_ST::write(1576);
-        GBS::VDS_DIS_HB_SP::write(143);
-        GBS::VDS_DIS_VB_ST::write(1119);
-        GBS::VDS_DIS_VB_SP::write(36);
-        GBS::IF_VB_ST::write(26);
-        GBS::IF_VB_SP::write(28);
-        GBS::IF_HBIN_SP::write(296);
-        GBS::IF_HB_ST2::write(1006);
-    }
-    if (rto->presetID == 0x05)
-        SerialM.println(x5 ? (tv ? F("[3x4x-v147c] 1080p x5 | 4:3 | Saturn PAL @60Hz | ADC 2135 | experimental")
-                                 : F("[3x4x-v147c] 1080p x5 | 16:9 | Saturn PAL @60Hz | ADC 2135"))
-                           : (tv ? F("[3x4x-v147c] 1080p x4 | 4:3 | Saturn PAL @60Hz | ADC 2135")
-                                 : F("[3x4x-v147c] 1080p x4 | 16:9 | Saturn PAL @60Hz | ADC 2135")));
-    else
-    SerialM.println(x5 ? (tv ? F("[3x4x-v147c] 1080p x5 | 4:3 | Saturn PAL") : F("[3x4x-v147c] 1080p x5 | 16:9 | Saturn PAL"))
-                       : (tv ? F("[3x4x-v147c] 1080p x4 | 4:3 | Saturn PAL") : F("[3x4x-v147c] 1080p x4 | 16:9 | Saturn PAL")));
-}
-
 static void gc1080Write(bool x5)
 {
     const bool tv = tv43Active(); // x4 «4:3»: HScale 752 = 4.8 columns per pixel, cells 96 x 72 (square on a 4:3 canvas)
-    // (after v140g) x5 4:3: the picture breaks (ripples, doubled image) when HScale goes below ~620 (his scale presses: clean from
+    // (after v140g) x5 4:3: the picture breaks (ripples, doubled image) when HScale goes below ~620 (the scale presses: clean from
     // 623, broken around 617-619), at 2100 (575) and at 2200 (601) alike. 6.0 columns per pixel needs HScale = K / 6, with K
     // proportional to the ADC clock (3608 at 2200): at 2200 the lowest HScale that still gave an acceptable picture was 610-612, and 6.0 columns needs 601 there; at the stock 2345 the 6.0 columns are HScale 641, above that floor.
     // (after v140h) the x5 needs the vertical line filter for scanlines (2.5 output lines per interpolated line). The forcing in
@@ -1273,7 +1071,7 @@ static void gc1080Write(bool x5)
         GBS::IF_VB_SP::write(x5 ? (tv ? 49 : 50) : 28);
         GBS::IF_HBIN_ST::write(0);
         GBS::IF_HBIN_SP::write(x5 ? (tv ? 279 : 171) : (tv ? 125 : 113));
-        SerialM.println(F("[3x4x-v147c] GameCube at 31 kHz: the v140k 1080p state"));
+        SerialM.println(F("[3x4x-v155l] GameCube at 31 kHz: the v140k 1080p state"));
         return;
     }
     const bool c2562 = x5 && tv;
@@ -1292,7 +1090,7 @@ static void gc1080Write(bool x5)
     GBS::IF_VB_SP::write(x5 ? (tv ? 53 : 55) : 31);
     GBS::IF_HBIN_ST::write(0);
     GBS::IF_HBIN_SP::write(x5 ? (tv ? 293 : 121) : (tv ? 97 : 123));
-    SerialM.println(x5 ? (tv ? F("[3x4x-v147c] 1080p x5 | 4:3 | GameCube") : F("[3x4x-v147c] 1080p x5 | 16:9 | GameCube")) : (tv ? F("[3x4x-v147c] 1080p x4 | 4:3 | GameCube") : F("[3x4x-v147c] 1080p x4 | 16:9 | GameCube")));
+    SerialM.println(x5 ? (tv ? F("[3x4x-v155l] 1080p x5 | 4:3 | GameCube") : F("[3x4x-v155l] 1080p x5 | 16:9 | GameCube")) : (tv ? F("[3x4x-v155l] 1080p x4 | 4:3 | GameCube") : F("[3x4x-v155l] 1080p x4 | 16:9 | GameCube")));
 }
 
 static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see integer1080Apply() at the end
@@ -1315,9 +1113,16 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
     // stored or factory pair only came back by pressing «memoria de fábrica». Memory first, placement afterwards, the same
     // rule as the SNES block, for every console: what is stored for the mode always comes back.
     if (!(rto->presetID == 0x15 && snesProfile() && !pceProfile())) {
-        if (applyMemSettings()) {
-            ResetSDRAM();
-            scanlinesAfterSdramReset();
+        memApplyAndReset();
+    }
+    // (after v153n) THE MODE TABLE IN 1080p TOO. The same hook the 720p has: a mode that has a row is placed by the row, with
+    // the same steps for every console, and the code below is not reached. A mode without a row keeps doing what it did
+    if (rto->videoStandardInput <= 2) {
+        const ModeRow *row = modeTableFind();
+        if (row != nullptr) {
+            modeTableApply(row);
+            scaleHorizontalFine = prevFine;
+            return;
         }
     }
     // v96: THIS BLOCK MUST COME FIRST. Until now it sat below the "if (presetID == 0x15)" estimate block, which returns,
@@ -1335,10 +1140,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
         // 700 ms reapply), and v92 made it worse by applying the per-step memory after the windows. The user noticed the
         // symptom from the other side: a profile saved by hand loads perfectly, because it is one complete register set
         // and because a custom preset makes all of this code stand aside, so nothing touches the picture afterwards.
-        if (applyMemSettings()) {
-            ResetSDRAM();
-            scanlinesAfterSdramReset();
-        }
+        memApplyAndReset();
         // v97: and THEN the input line length, which this block never wrote. The estimate block it replaced called
         // applyIfRecipe() first thing; this one did not, so IF_HSYNC_RST kept the preset's own 1276 while the ADC was
         // running at PLLAD_MD 1784, whose real line is 892 units. An input line declared far longer than it is makes the
@@ -1609,7 +1411,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
         // preset load: switching steps does not reload the preset, so the CRT step used to arrive with the square step's
         // clock still in the chip. v93 moved that write to the TOP of this block, before the windows, for the reason given
         // there. Nothing may touch the memory from here on.
-        SerialM.print(F("[3x4x-v147c] 1080p x"));
+        SerialM.print(F("[3x4x-v155l] 1080p x"));
         SerialM.print(x5 ? 5 : 4);
         SerialM.print(F(" PAL | step "));
         SerialM.print(step + 1);
@@ -1622,11 +1424,6 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
     if (rto->presetID == 0x15) {
         if (gcProfile()) {
             gc1080Write(x5);
-            scaleHorizontalFine = prevFine;
-            return;
-        }
-        if (satPalProfile() && rto->videoStandardInput <= 2) {
-            sat1080Write(x5);
             scaleHorizontalFine = prevFine;
             return;
         }
@@ -1670,53 +1467,6 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                     INT1080_SET(GBS::VDS_HB_ST, hbSt, GBS::VDS_DIS_HB_ST::read());
                 }
             }
-        }
-        // (after v130c) THE PC ENGINE 320 / 352 px BUTTONS IN PAL, 1080p x4 (16:9, 4:3) and x5 16:9. The NTSC entries of the two buttons
-        // (measured 2026-11-23, further down) carried over with the factors of the PAL 1080p path: HScale as it is, windows x 0.8975,
-        // IF HBIN x 0.896, vertical as it is, IF VB + 52. ESTIMATES until the PAL dumps. This block ignored the two buttons before.
-        if (pceProfile() && (rto->integer1080Centered == 3 || rto->integer1080Centered == 4)) {
-            const bool m352 = (rto->integer1080Centered == 4);
-            const uint16_t hSt = x5 ? (m352 ? 1516 : 1448) : (m352 ? 1343 : 1335);
-            const uint16_t hSp = x5 ? (m352 ? 71 : 103) : 228;
-            const uint16_t dSp = x5 ? (m352 ? 176 : 244) : (m352 ? 347 : 355);
-            const uint16_t hbin = x5 ? (m352 ? 192 : 240) : 216;
-            auto pal = [](uint16_t v) { return (uint16_t)(((uint32_t)v * 8975 + 5000) / 10000); };
-            GBS::VDS_HSCALE_BYPS::write(0);
-            GBS::VDS_HSCALE::write(x5 ? 767 : 959);
-            GBS::VDS_HB_ST::write(pal(hSt));
-            GBS::VDS_HB_SP::write(pal(hSp));
-            GBS::VDS_DIS_HB_ST::write(pal(hSt));
-            GBS::VDS_DIS_HB_SP::write(pal(dSp));
-            GBS::VDS_DIS_VB_ST::write(x5 ? 1120 : 1064);
-            GBS::VDS_DIS_VB_SP::write(x5 ? 40 : 103);
-            GBS::IF_VB_ST::write((uint16_t)((x5 ? 52 : 27) + 52));
-            GBS::IF_VB_SP::write((uint16_t)((x5 ? 54 : 29) + 52));
-            GBS::IF_HBIN_SP::write((uint16_t)(((uint32_t)hbin * 896 + 500) / 1000));
-            SerialM.print(F("[3x4x-v147c] 1080p x"));
-            SerialM.print(x5 ? 5 : 4);
-            SerialM.println(m352 ? F(" PAL | PC Engine 352 px | the NTSC placement carried over (ESTIMATE)")
-                                 : F(" PAL | PC Engine 320 px | the NTSC placement carried over (ESTIMATE)"));
-        }
-        // (after v130h) THE PC ENGINE 256 px BUTTON IN PAL, 1080p x4 16:9, ADC clock 1991 (the NTSC 80 % clock itself: the sampling
-        // frequency is then 31.1 MHz, as in NTSC, where the wifi holds; 1784 = 27.9 MHz took it down). The PAL output line is 0.8975 of
-        // the NTSC one and the samples per line are the same as in NTSC, so: input window as in NTSC, scale x 0.8975 (1023 -> 918, no
-        // longer the bypass value), output windows x 0.8975, vertical as in NTSC, IF VB + 52. ESTIMATES until the PAL dumps.
-        if (pceProfile() && narrow && !x5 && !tv43Active() && rto->integer1080Centered != 3 && rto->integer1080Centered != 4) {
-            auto pal = [](uint16_t v) { return (uint16_t)(((uint32_t)v * 8975 + 5000) / 10000); };
-            GBS::VDS_HSCALE_BYPS::write(0);
-            GBS::VDS_HSCALE::write(918);
-            GBS::VDS_VSCALE::write(512);
-            GBS::VDS_VSCALE_BYPS::write(0);
-            INT1080_SET(GBS::VDS_HB_ST, hbSt, pal(1290));
-            INT1080_SET(GBS::VDS_HB_SP, hbSp, pal(310));
-            INT1080_SET(GBS::VDS_DIS_HB_ST, disHbSt, pal(1224));
-            INT1080_SET(GBS::VDS_DIS_HB_SP, disHbSp, pal(462));
-            INT1080_SET(GBS::IF_HBIN_SP, hbinSp, 71);
-            GBS::VDS_DIS_VB_ST::write(1068);
-            GBS::VDS_DIS_VB_SP::write(102);
-            GBS::IF_VB_ST::write(79);
-            GBS::IF_VB_SP::write(81);
-            SerialM.println(F("[3x4x-v147c] 1080p x4 PAL | PC Engine | 256 px at ADC clock 1991: the NTSC placement carried over (ESTIMATE)"));
         }
         scaleHorizontalFine = prevFine;
         return;
@@ -1797,10 +1547,6 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
     // Also measured but with no control left to reach it: x5 at HScale 854 = 6.002 col/px, 1537 px. It goes in when the
     // four-step cycle lands on the fill button.
     // The vertical is the same on every step of each mode, so the picture does not jump when the width changes.
-    // v76: PC Engine, the four states measured on the 240p suite grid (2026-11-10). The 1080p path above places the
-    // picture with relative presses, which cannot express the hand-centred windows, so the states are written absolute here,
-    // last. Measured: x4 256 px = 4.003 columns, x4 320 px = 5.002 columns (1281 px, centre 960.0, pixel 5 x 4 = the CRT
-    // proportion), x5 256 px = 5.003 columns, x5 320 px = 6.005 columns (1537 px, centre 960.0).
     // v77: SNES, 1080p x4. The 1080p path does not set the vertical window at all (it comes from the preset), so the border
     // positioned by hand was lost on every reload. The two x4 states are written here; x5 is still the stock placement until
     // it is measured.
@@ -1841,7 +1587,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
         GBS::VDS_DIS_VB_SP::write(40);
         GBS::IF_VB_ST::write(39);
         GBS::IF_VB_SP::write(41);
-        SerialM.print(F("[3x4x-v147c] 1080p x5 SNES: the border ("));
+        SerialM.print(F("[3x4x-v155l] 1080p x5 SNES: the border ("));
         SerialM.print(nativeWidth == 256 ? F("256 px button") : F("320 px button"));
         SerialM.println(')');
     }
@@ -1869,149 +1615,12 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
             GBS::IF_VB_ST::write(16);
             GBS::IF_VB_SP::write(18);
         }
-        SerialM.print(F("[3x4x-v147c] 1080p x4 SNES: the border ("));
+        SerialM.print(F("[3x4x-v155l] 1080p x4 SNES: the border ("));
         SerialM.print(narrow ? F("256 px button") : F("320 px button"));
-        SerialM.println(')');
-    }
-    if (pceProfile() && rto->presetID != 0x15) {
-        // (after v123) 2026-11-22: in 1080p x5 the 256 px button loaded the 320 px placement (the log said
-        // "the measured placement (320 px button)" right under "loaded for 256 px sources"). "narrow" only tracks the
-        // width in the x4, where the 256 px button lowers the ADC clock; the x5 keeps one clock for both widths, so there
-        // the width has to come from the width itself.
-        const bool w320 = x5 ? (nativeWidth == 320) : !narrow;
-        // (after v123) the captures of 2026-11-22 01:39: loaded, the x5 drew 5.04 columns per pixel instead of 6.25, and
-        // one step of the scale (818 -> 819) put it right. The scale written here was being ignored: this block never
-        // cleared VDS_HSCALE_BYPS, so arriving from a mode at 1023 (which IS the bypass value) left the bypass on and the
-        // picture came out at the preset's own scale inside our window: cut, with garbage on the right. The 720p modes
-        // clear it in write720(); the x4 never showed it because its scale is 1023 anyway. Same rule as elsewhere here.
-        GBS::VDS_HSCALE_BYPS::write(0); // set again below for whichever entry writes 1023
-        if (x5) {
-            if (w320) {
-                // (after v121) the dump of 2026-11-21 11:07 placed this button (HB 1406/174, DIS 1406/286, HBIN 252
-                // before). the capture of 12:08 then measured it at 6.000 columns and 5.000 lines, whole pixels on both
-                // axes, and the decision followed: "queremos proporcion de tele, no pixel perfecto. El pixel perfecto
-                // solo es para el modo 256". The shape comes from its own 1080p x4 CRT, 5 columns over 4 lines = 1.25,
-                // so over 5 lines it is 6.25 columns: HScale = 853 * 6.000 / 6.25 = 819, cells of 75.0 px. The window
-                // keeps the centre (845.5) and the crop, widened by the same factor, and the 147-unit HB_SP gap.
-                // the dump of 2026-11-21 11:12 with that shape on screen, entered as left: 818 instead of the
-                // calculated 819 (6.257 columns, cells of 75.1 px) and the window one unit further right.
-                GBS::VDS_HSCALE::write(818);
-                // (after v122) the dumps of 2026-11-22 01:22 / 01:23: loaded, the mode came up cut on the right with
-                // garbage showing, and one touch of the scale (817 and back to 818) fixed it. The only two registers that
-                // moved are these: the window end was seven units short. 1393 / 1393 before, which is what had been measured
-                // while the equal-ends rule still held.
-                // (after v123e) the dump of 2026-11-22 09:35: borders opened. 1395/148, DIS 1400/299 before.
-                // (after v123f) the dump of 2026-11-22 09:50: 1406/148, DIS 1406/280, HBIN 244 before.
-                GBS::VDS_HB_ST::write(1454);
-                GBS::VDS_HB_SP::write(148);
-                GBS::VDS_DIS_HB_ST::write(1454);
-                GBS::VDS_DIS_HB_SP::write(236); // (after v126c) the 22:22 dump with the new recipe, 248 before
-                GBS::VDS_DIS_VB_ST::write(1120);
-                GBS::VDS_DIS_VB_SP::write(40);
-                // (after v121) the dump of 2026-11-21 11:16: three fine steps up, which move the input window. 49/51 before.
-                GBS::IF_VB_ST::write(52);
-                GBS::IF_VB_SP::write(54);
-                GBS::IF_HBIN_SP::write(254);
-            } else {
-                // (after v122) the dump of 2026-11-22 01:26, entered exactly as left on screen. HScale 853 is the
-                // pixel perfect of this mode, 6.000 columns over 5.000 lines, its own choice; what was wrong was the
-                // placement (HB 1283/278, DIS 1283/409, HBIN 242 before), cut on the right like the CRT button was.
-                // (after v123b) the captures of 2026-11-22 03:05 settle what "256 pixel perfect" means here: SQUARE
-                // pixels, as many columns as lines. His 1080p x4 gives 4.000 columns over 4 lines; the x5 has 5 lines, so
-                // it is 5 columns, which is HScale 1023 (and the bypass, 1023 being that value). 853 = 6.000 columns,
-                // which I accepted on 01:47 for being a whole number without checking the shape was square: my mistake,
-                // and the reason the two buttons of this mode were only 4 % apart instead of 25 %.
-                GBS::VDS_HSCALE::write(1023);
-                GBS::VDS_HSCALE_BYPS::write(1);
-                // the dump of 2026-11-22 02:13, measured on the capture: 60.00 px per 12 px cell = 5.000 columns
-                // exactly, square pixels, picture 1208 px centred on 960.5. My calculated window was 1283/257 and
-                // 1283/408. His vertical moves of that session are left out on purpose: the PC Engine's sync had drifted
-                // the picture up and it was pushed further; reloading the sync put it back. The height stays the CRT's.
-                // (after v123f) the dump of 2026-11-22 09:51, new framing: 1292/262, DIS 1292/402, HBIN 214 before.
-                GBS::VDS_HB_ST::write(1340);
-                GBS::VDS_HB_SP::write(262);
-                GBS::VDS_DIS_HB_ST::write(1340);
-                GBS::VDS_DIS_HB_SP::write(354);
-                // (after v121) the same height as the CRT button. Window 1125 -> 1120 and the input window
-                // 49/51 -> 52/54, the three fine steps up.
-                GBS::VDS_DIS_VB_ST::write(1120);
-                GBS::VDS_DIS_VB_SP::write(40);
-                GBS::IF_VB_ST::write(52);
-                GBS::IF_VB_SP::write(54);
-                GBS::IF_HBIN_SP::write(220); // (after v123f) the 09:51 framing; 214 before, 260 before v123b
-            }
-        } else {
-            GBS::VDS_HSCALE::write(1023);
-            GBS::VDS_HSCALE_BYPS::write(1); // 1023 is the bypass value
-            if (w320) {
-                // (after v120) the dump of 2026-11-21: the retouched edges become the value here (1298/264, 1312/380,
-                // HBIN 222 before). Measured on that capture: 5.000 columns exactly, window 1201 px centred on 959.5.
-                // (after v123f) the dump of 2026-11-22 10:01: HB 1283/264, DIS 1283/409, DIS_VB_SP 109, HBIN 212 before.
-                // (after v126c) the dump of 2026-11-23 22:05 with the new sync recipe (it places the picture differently):
-                // HB 1335/264, DIS 1335/355, DIS_VB_SP 107 before.
-                GBS::VDS_HB_ST::write(1303);
-                GBS::VDS_HB_SP::write(264);
-                GBS::VDS_DIS_HB_ST::write(1303);
-                GBS::VDS_DIS_HB_SP::write(375);
-                GBS::VDS_DIS_VB_ST::write(1066);
-                GBS::VDS_DIS_VB_SP::write(103);
-                GBS::IF_HBIN_SP::write(222);
-            } else {
-                // (after v120) the dump of 2026-11-21: the retouched edges become the value here (DIS_HB 1221/475 and
-                // DIS_VB_SP 105 before). Window 698 units = 959 px, centred on 844.
-                GBS::VDS_HB_ST::write(1290);
-                GBS::VDS_HB_SP::write(310);
-                // (after v123f) the dump of 2026-11-22 09:57: it was badly cut; DIS 1193/495 before.
-                // (after v126c) the dump of 2026-11-23 22:08 with the new recipe: DIS 1232/462, DIS_VB 1066/110 before
-                GBS::VDS_DIS_HB_ST::write(1224);
-                GBS::VDS_DIS_HB_SP::write(462);
-                GBS::VDS_DIS_VB_ST::write(1068);
-                GBS::VDS_DIS_VB_SP::write(102);
-                GBS::IF_HBIN_SP::write(71);
-            }
-            GBS::IF_VB_ST::write(27);
-            GBS::IF_VB_SP::write(29);
-        }
-        // (after v124e) the new 320 / 352 px buttons (the PC Engine's middle dot clock in whole pixels), measured on
-        // 2026-11-23 with the suite grids: x4 HScale 959 = 64 px square cells, x5 HScale 767 = 80 px, all centred on 960
-        if (rto->integer1080Centered == 3 || rto->integer1080Centered == 4) {
-            const bool m352 = (rto->integer1080Centered == 4);
-            GBS::VDS_HSCALE_BYPS::write(0);
-            if (x5) {
-                GBS::VDS_HSCALE::write(767);
-                GBS::VDS_HB_ST::write(m352 ? 1516 : 1448);
-                GBS::VDS_HB_SP::write(m352 ? 71 : 103);
-                GBS::VDS_DIS_HB_ST::write(m352 ? 1516 : 1448);
-                GBS::VDS_DIS_HB_SP::write(m352 ? 176 : 244);
-                GBS::VDS_DIS_VB_ST::write(1120);
-                GBS::VDS_DIS_VB_SP::write(40);
-                GBS::IF_VB_ST::write(52);
-                GBS::IF_VB_SP::write(54);
-                GBS::IF_HBIN_SP::write(m352 ? 192 : 240);
-            } else {
-                GBS::VDS_HSCALE::write(959);
-                GBS::VDS_HB_ST::write(m352 ? 1343 : 1335); // (after v126c) 352: the 22:06 dump, 1375 before
-                GBS::VDS_HB_SP::write(228);
-                GBS::VDS_DIS_HB_ST::write(m352 ? 1343 : 1335);
-                GBS::VDS_DIS_HB_SP::write(m352 ? 347 : 355); // (after v126c) 352: 315 before
-                GBS::VDS_DIS_VB_ST::write(1064);
-                GBS::VDS_DIS_VB_SP::write(103);
-                GBS::IF_VB_ST::write(27);
-                GBS::IF_VB_SP::write(29);
-                GBS::IF_HBIN_SP::write(216);
-            }
-        }
-        SerialM.print(F("[3x4x-v147c] 1080p x"));
-        SerialM.print(x5 ? 5 : 4);
-        SerialM.print(F(" PC Engine: the measured placement ("));
-        SerialM.print(rto->integer1080Centered == 3 ? F("320 px whole pixels") : rto->integer1080Centered == 4 ? F("352 px whole pixels") : w320 ? F("CRT button") : F("256 px button"));
         SerialM.println(')');
     }
     if (gcProfile())
         gc1080Write(x5);
-    // (after v143b) the Saturn at 60 Hz: its PAL values as they are
-    else if (satPalProfile() && rto->videoStandardInput <= 2)
-        sat1080Write(x5);
     scaleHorizontalFine = prevFine;
 }
 
@@ -2050,6 +1659,7 @@ static void write720(const Mode720 &m)
     GBS::IF_HBIN_SP::write(m.hbinSp);
 }
 
+
 // (after v140l) the GameCube 720p placements of v140k, kept for a 31 kHz source (the ODV at 480p), where the clock stays the
 // preset's and nothing may change: x3 4:3, x3 16:9, x4.
 static void gc720Old()
@@ -2071,7 +1681,7 @@ static bool dc720Measured()
         // capture = 63.9 output px), the 320 px frame across the whole 1280; 3 lines exact, 240 of the 264 lines shown.
         // The memory window wraps round the line (2120 / 2136), as left.
         write720(Mode720{530, 683, 2120, 2136, 2136, 344, 748, 26, 72, 74, 16});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 4:3 | Dreamcast 288p | 4 x 3, the whole width, 240 of the 264 lines | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 288p | 4 x 3, the whole width, 240 of the 264 lines | measured placement"));
         return true;
     }
     if (dcSignal() == 4 && uopt->integer720 == 1) {
@@ -2080,7 +1690,7 @@ static bool dc720Measured()
         // whole), the 480 lines in the 720. His idea of the 720p x3 «4:3», for the interlaced signal.
         // IF VB 64 / 66: the correction of 03:11, the picture one input line up (62 / 64 in the measured capture)
         write720(Mode720{530, 683, 2117, 2133, 2131, 344, 745, 26, 64, 66, 22});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 4:3 | Dreamcast 576i | 2 columns x 1.5 lines, the whole width | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 576i | 2 columns x 1.5 lines, the whole width | measured placement"));
         return true;
     }
     if (dcSignal() == 3 && uopt->integer720 == 1) {
@@ -2088,40 +1698,40 @@ static bool dc720Measured()
         // = 2.003 columns (64.1 output px per 32 px, within the reading error; the same 480 gave 4.000 exact in 240p),
         // the whole width; 1.5 lines per line, the 480 lines in the 720. The window and capture start are hand-made.
         write720(Mode720{480, 683, 2284, 132, 2320, 338, 745, 25, 12, 14, 138});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 4:3 | Dreamcast 480i | 2 columns x 1.5 lines, the whole width | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 480i | 2 columns x 1.5 lines, the whole width | measured placement"));
         return true;
     }
     if (dcSignal() == 3 && uopt->integer720 == 4) {
         // 480i, 720p 16:9, the dump of 2026-11-17 14:00: HScale 640 = 1.501 columns (36.03 per 16 px cell in the 1080 capture
         // of the 720p = 24.0 output px), frame 960 px centred; 1.5 lines, the same height as the 4:3
         write720(Mode720{640, 683, 2018, 402, 2018, 610, 745, 25, 12, 14, 122});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 16:9 | Dreamcast 480i | 1.5 columns x 1.5 lines | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 480i | 1.5 columns x 1.5 lines | measured placement"));
         return true;
     }
     if (dcSignal() == 4 && uopt->integer720 == 4) {
         // 576i, 720p 16:9, the dump of 2026-11-17 14:09 (no capture): HScale 707 = 530 (2.000 columns, measured) x 4/3,
         // so 1.5 columns; the same height and capture start (IF VB 64 / 66) as the 4:3
         write720(Mode720{707, 683, 1813, 358, 1813, 546, 745, 26, 64, 66, 154});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 16:9 | Dreamcast 576i | 1.5 columns x 1.5 lines | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 576i | 1.5 columns x 1.5 lines | measured placement"));
         return true;
     }
     if (dcSignal() == 2 && uopt->integer720 == 4) {
         // 288p, 720p x3 16:9, the dump of 01:25: HScale 706 = 3.000 columns (every cell 96 in the 2560 capture = 48
         // output px), frame 960 px centred at 639.3 of 1280; 3 lines exact, 240 of the 264 lines shown
         write720(Mode720{706, 683, 1808, 312, 1817, 552, 748, 26, 72, 74, 86});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 16:9 | Dreamcast 288p | 3 x 3, 240 of the 264 lines | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 288p | 3 x 3, 240 of the 264 lines | measured placement"));
         return true;
     }
     if (dcSignal() != 1)
         return false;
     if (uopt->integer720 == 4) {
         write720(Mode720{640, 683, 2017, 410, 2032, 608, 745, 25, 12, 14, 128});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 16:9 | Dreamcast 240p | 3 x 3 | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 240p | 3 x 3 | measured placement"));
         return true;
     }
     if (uopt->integer720 == 1) {
         write720(Mode720{480, 683, 2284, 132, 2320, 338, 745, 25, 12, 14, 134});
-        SerialM.println(F("[3x4x-v147c] 720p x3 | 4:3 | Dreamcast 240p | 4 x 3, the whole width | measured placement"));
+        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 240p | 4 x 3, the whole width | measured placement"));
         return true;
     }
     return false;
@@ -2133,9 +1743,21 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
     // was reached from ONE place in the whole 720p path, inside "if (integer720 == 2 && (!snesProfile() || pceProfile()))":
     // x5 only, and non-SNES only. So 720p x4 with the SNES never got the 162 MHz its slot holds and came up on the preset's
     // 129, which had to be raised by hand every single time the picture was stretched.
-    if (applyMemSettings()) {
-        ResetSDRAM();
-        scanlinesAfterSdramReset();
+    // (after v154c) the ADC clock of a mode with a row goes BEFORE the memory and its reset: written afterwards, inside the
+    // placement, the PLL relock disturbed what the reset had left and a jump to another width left one corrupt line
+    if (rto->videoStandardInput <= 2)
+        modeTableClock(modeTableFind());
+    memApplyAndReset();
+    // (after v153) THE MODE TABLE. One template for every console: one row of data per mode and the same six steps for all,
+    // with the clock written FIRST. A console whose mode has a row goes through here and the code below is not reached; a
+    // console with no row keeps doing what it did, so nothing moves until its modes are measured and written into the table.
+    // The PC Engine's 720p x3 is the first one that goes through it
+    if (rto->videoStandardInput <= 2) {
+        const ModeRow *row = modeTableFind();
+        if (row != nullptr) {
+            modeTableApply(row);
+            return;
+        }
     }
     const bool x5 = (uopt->integer720 == 2);
     const bool snes = snesProfile();
@@ -2564,119 +2186,13 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
             }
             vwhat = "720p x3 4:3 | Mega Drive PAL | the NTSC placement carried over";
         }
-        // (after v130c) THE PC ENGINE 320 / 352 px BUTTONS IN PAL, 720p x3 (4:3 and 16:9). Every mode exists in PAL and in NTSC: the
-        // NTSC entries of these two buttons (integer720ApplyInner, measured 2026-11-23) carried over with the factors of the rest of
-        // the PAL path: HScale x 1.119, horizontal windows and HBIN x 0.8975, display vertical as it is, IF VB + 54.
-        // ESTIMATES until the PAL dumps. Until now the PAL block ignored them (it only knows the size steps), so the buttons did nothing.
-        if (pceProfile() && (uopt->integer720 == 1 || pal169) && (rto->integer1080Centered == 3 || rto->integer1080Centered == 4)) {
-            const bool m352 = (rto->integer1080Centered == 4);
-            const Mode720 n = pal169 ? (m352 ? Mode720{603, 683, 2039, 313, 2051, 577, 745, 27, 25, 27, 62}
-                                             : Mode720{603, 683, 2037, 316, 2047, 585, 745, 27, 25, 27, 64})
-                                     : Mode720{452, 683, 2394, 124, 2398, 382, 745, 27, 25, 27, 174};
-            pm.hscale = (uint16_t)(((uint32_t)n.hscale * 1119 + 500) / 1000);
-            pm.vscale = n.vscale;
-            pm.hbSt = (uint16_t)(((uint32_t)n.hbSt * 8975 + 5000) / 10000);
-            pm.hbSp = (uint16_t)(((uint32_t)n.hbSp * 8975 + 5000) / 10000);
-            pm.dHbSt = (uint16_t)(((uint32_t)n.dHbSt * 8975 + 5000) / 10000);
-            pm.dHbSp = (uint16_t)(((uint32_t)n.dHbSp * 8975 + 5000) / 10000);
-            pm.dVbSt = n.dVbSt;
-            pm.dVbSp = n.dVbSp;
-            pm.ifVbSt = (uint16_t)(n.ifVbSt + 54);
-            pm.ifVbSp = (uint16_t)(n.ifVbSp + 54);
-            pm.hbinSp = (uint16_t)(((uint32_t)n.hbinSp * 8975 + 5000) / 10000);
-            // (after v130g) 4:3: the display window ends 4 units after the memory window (NTSC dump of 2026-11-28: 8 split the
-            // picture in two, 4 is clean). Scaling both by 0.8975 made it 3, so the NTSC distance is kept here.
-            if (!pal169)
-                pm.dHbSt = (uint16_t)(pm.hbSt + 4);
-            measured = true;
-            vwhat = m352 ? (pal169 ? "720p x3 16:9 | PC Engine 352 px PAL | the NTSC placement carried over" : "720p x3 4:3 | PC Engine 352 px PAL | the NTSC placement carried over")
-                         : (pal169 ? "720p x3 16:9 | PC Engine 320 px PAL | the NTSC placement carried over" : "720p x3 4:3 | PC Engine 320 px PAL | the NTSC placement carried over");
-        }
-        // (after v141) THE PC ENGINE IN PAL = ITS NTSC 720p x3 VALUES AS THEY ARE, clock included (the multiples of its pixel,
-        // see pceClock). The 4:3 of the 320 / 352 px buttons keeps its own PAL entry above, as in NTSC it keeps the stock clock.
-        uint8_t pcePalClock = 0; // 1 = 2387, 2 = 2387 with the 16:9 CRT line, 3 = 2275
-        if (pceProfile() && (uopt->integer720 == 1 || uopt->integer720 == 4) && !uopt->integer720Fill && rto->videoStandardInput <= 2) {
-            const bool w = (uopt->integer720 == 4);
-            const bool whole = (rto->integer1080Centered == 3 || rto->integer1080Centered == 4);
-            const bool crt = (uopt->sizeStep & 3) == 1;
-            if (whole && w) {
-                pm = (rto->integer1080Centered == 3) ? Mode720{585, 683, 2008, 225, 2047, 584, 745, 27, 15, 17, 32}
-                                                     : Mode720{585, 683, 2074, 286, 2115, 517, 745, 27, 25, 27, 102};
-                pcePalClock = 3;
-            } else if (!whole) {
-                if (w)
-                    pm = crt ? Mode720{655, 683, 2048, 475, 2048, 589, 745, 27, 29, 31, 82} : Mode720{816, 683, 1863, 575, 1909, 727, 745, 27, 25, 27, 108};
-                else
-                    pm = crt ? Mode720{491, 683, 2229, 161, 2266, 382, 745, 27, 23, 25, 152} : Mode720{612, 683, 2046, 390, 2094, 537, 745, 27, 25, 27, 168};
-                pcePalClock = (w && crt) ? 2 : 1;
-            }
-            if (pcePalClock)
-                vwhat = "720p x3 | PC Engine PAL | the NTSC values as they are";
-        }
-        // (after v142) THE SATURN IN PAL 50 Hz, 720p: the dumps of 2026-12-07 (PAL Saturn, 320 px grid), cells square and
-        // centred, at ADC 2562 = 427 x 6 (x4 = the x3 enlarged by 4/3 in both directions)
-        bool satPalClock = false;
-        if (settingsProfile() == CONSOLE_PROFILE_SATURN && rto->videoStandardInput <= 2 &&
-            (uopt->integer720 == 4 || uopt->integer720 == 1 || uopt->integer720 == 3) && !uopt->integer720Fill) {
-            if (uopt->integer720 == 4)
-                pm = Mode720{783, 683, 1803, 436, 1837, 530, 746, 24, 68, 70, 238}; /* (after v147) recentred: HB 1791/424 -> 1803/436, DIS HB 1825 -> 1837, HBIN 218 -> 238 */
-            else if (uopt->integer720 == 1)
-                pm = Mode720{587, 683, 2098, 200, 2104, 338, 746, 24, 68, 70, 230};
-            else
-                pm = Mode720{584, 512, 2098, 200, 2104, 338, 745, 24, 130, 132, 238}; /* (after v145b) DIS VB 746 -> 745, HBIN 236 -> 238 */ // (after v144) 587 -> 584: 127.4 -> ~128 px cells; (after v145b) HBIN 230 -> 236, centred by hand
-            satPalClock = true;
-            vwhat = "720p | Saturn PAL | measured";
-            // (after v144) the «352 px» button (integer1080Centered 4): x3 16:9 measured at ADC 2275 = 455 x 5 (2730 = 455 x 6
-            // gives the right shape but garbage at the sides). The 352 modes not measured yet keep the 320 values.
-            if (rto->integer1080Centered == 4 && uopt->integer720 == 4) {
-                pm = Mode720{653, 683, 1846, 326, 1898, 474, 745, 24, 66, 68, 132}; /* (after v147b) dark scanline phase: IF VB 67/69 -> 66/68, DIS VB 746 -> 745 */ /* (after v147) DIS HB 1890/482 -> 1898/474 */
-                vwhat = "720p | Saturn PAL | 352 px | measured";
-            }
-            // x3 4:3, 352 px: measured at 490 (cells 95.7 x 95.5, centred), 491 for the last 0.2 %. 22 columns of 95.5 px do
-            // not fit the 1920 px 4:3 canvas: one column is lost at each side
-            if (rto->integer1080Centered == 4 && uopt->integer720 == 1) {
-                pm = Mode720{491, 683, 2150, 27, 2155, 338, 746, 24, 68, 70, 100}; // (after v145b) HBIN 104 -> 100, centred by hand
-                vwhat = "720p | Saturn PAL | 352 px | measured";
-            }
-            // x4, 352 px: the x3 4:3 enlarged 4/3 gave 127.4 x 128; 489 gives 127.9 x 128, centred
-            if (rto->integer1080Centered == 4 && uopt->integer720 == 3) {
-                pm = Mode720{489, 512, 2154, 23, 2155, 338, 746, 24, 130, 132, 100}; // (after v145b) HBIN 102 -> 100, IF VB 129/131 -> 130/132
-                vwhat = "720p | Saturn PAL | 352 px | measured";
-            }
-        }
-        // (after v145b) THE SATURN IN PAL 720p x5 (320 px): placed by hand on 2026-12-07 on the x5 path's own clock (1900, HRST
-        // 950) and RAM (185 MHz); only the placement is the Saturn's, the clock is left as that path sets it
-        bool sat720x5w352 = false;
-        if (settingsProfile() == CONSOLE_PROFILE_SATURN && rto->videoStandardInput <= 2 && uopt->integer720 == 2) {
-            // 320 px, MEASURED: ADC 2135 = 427 x 5, HScale 392: cells 159.6 x 159.8 on 2560 x 1440 (5 columns), centred
-            pm = Mode720{392, 410, 2020, 129, 2055, 259, 745, 26, 166, 168, 324}; /* (after v147b) dark scanline phase: IF VB 167/169 -> 166/168 */
-            vwhat = "720p x5 | Saturn PAL | 320 px | measured";
-            // 352 px, MEASURED: ADC 2275 = 455 x 5, HScale 392: cells 159.5 x 159.8 on 2560 x 1440 (5 columns, 5 lines), centred
-            if (rto->integer1080Centered == 4) {
-                pm = Mode720{392, 410, 2020, 133, 2055, 259, 745, 26, 166, 168, 308}; /* (after v147b) dark scanline phase: IF VB 167/169 -> 166/168 */ /* (after v147) HBIN 314 -> 308 */
-                vwhat = "720p x5 | Saturn PAL | 352 px | measured";
-                sat720x5w352 = true;
-            }
-        }
         write720(pm);
-        if (sat720x5w352)
-            pceClock(2275, 1137, 1088, 116);
-        else if (settingsProfile() == CONSOLE_PROFILE_SATURN && rto->videoStandardInput <= 2 && uopt->integer720 == 2)
-            pceClock(2135, 1067, 1018, 116);
-        if (satPalClock && rto->integer1080Centered == 4)
-            pceClock(2275, 1137, 1088, 116);
-        else if (satPalClock)
-            gcClock(2562, 1281, 1232);
-        if (pcePalClock == 3)
-            pceClock(2275, 1137, 1088, 80);
-        else if (pcePalClock)
-            pceClock(2387, 1193, pcePalClock == 2 ? 1140 : 1144, pcePalClock == 2 ? 176 : 116);
         if (gcProfile() && uopt->integer720 != 2 && rto->videoStandardInput <= 2)
             gcClock(2562, 1281, 1232); // (after v140k) as in NTSC
         else if (gcProfile() && uopt->integer720 != 2)
             gc720Old();
         // v106: the mode names itself inside vwhat now, so the prefix no longer repeats "720p PAL"
-        SerialM.print(F("[3x4x-v147c] "));
+        SerialM.print(F("[3x4x-v155l] "));
         if (measured) {
             SerialM.print(vwhat);
             if (uopt->integer720 == 1 || pal169) { // x3 and 16:9 use the horizontal entries above as they stand
@@ -2690,11 +2206,8 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         }
         return;
     }
-    // v72: the PC Engine has its own measured entries below, and its "320 px" button is a real second size step (a wider
-    // picture with whole columns), not the SNES trick of reusing the 256 px values, so it must not be folded into 256.
-    // (after v121) 2026-11-21: every PC Engine 720p mode sat off centre and wanted five fine steps to the
-    // right. A fine step is +1 on VDS_HB_ST and VDS_HB_SP (shiftHorizontal), so the three PC Engine pairs below carry +5
-    // on those two fields: 16:9, x5 and x3 (4:3), and the x3 pair covers x4 as well, which reuses its horizontal.
+    // (after v154) the PC Engine no longer has entries here: its 720p modes come from the table rows (ModeTable). This flag only
+    // keeps it out of the SNES branches below.
     const bool pce = pceProfile();
     // v78: the SNES "320 px" button used to collapse to the 256 px values in every mode, because in v53 its own capture window
     // came out corrupted. In x5 it is back: it works at HScale 401 with the SDRAM clock at 185 MHz and the
@@ -2716,15 +2229,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         // Mega Drive (ESTIMATED from the hand-made state with HScale 644: window 616..2014 = 960 px, HB 2158/413, IF HBIN 104):
         // 320 px: HScale 641 = 3.00 columns per pixel (960 px); 256 px: HScale 804 = 3.00 columns (768 px, window narrowed
         // keeping the same centre 1315).
-        if (pce) {
-            // v72: measured on the 256 px grid. 256 px: 3.003 columns, picture 771 px, centre exactly 960.
-            // "320 px": 3.99 columns, picture 1023 px, centre 960.75. The old shared value 641 gave 3.76 columns, which is
-            // why that button could never be centred on this console.
-            if (nativeWidth == 320)
-                m = {655, 683, 2048, 475, 2048, 589, 745, 27, 29, 31, 82}; // (after v141) at ADC 2387 (341 x 7), the dump of 2026-12-05; before: {643, 683, 1991, 372, 1995, 613, 745, 27, 25, 27, 72}; // (after v126c) the dump: HB ST 1991 (1998 before), DIS HB 1995/613 (2063/569 before). (after v126c) IF VB 25/27, the request (24/26 before). (after v124) the capture + dump of 2026-11-23 09:19: CRT = fill 4:3 (3.75 columns, 60 px cells); 603 / HB 2040/314 / HBIN 76 before. (after v123k) 5 fine touches left (HBIN +2 each, 66 before); v77: IF VB matched to the 256 px button so the picture does not jump between widths; (after v111g) the state of 2026-11-18 08:05 (HB_ST 2323 -> 2035, window 2063/569), measured 4.000 columns, 1024 px, centre 639.5 of 1280
-            else
-                m = {816, 683, 1863, 575, 1909, 727, 745, 27, 25, 27, 108}; // (after v141) at ADC 2387, the dump of 2026-12-04 (cells 95.7 x 95.9); before: {804, 683, 1881, 563, 1905, 727, 745, 27, 25, 27, 92}; // (after v126c) the dump: DIS HB 1905/727 (1877/755 before). (after v126c) IF VB 25/27, the request. (after v124) the dump of 2026-11-23 09:23 (HBIN 94 before). (after v123k) 5 fine touches left (HBIN +2 each, 84 before); (after v111g) the borders of 2026-11-18 08:03 (HB 1886 -> 1876, window 1903/753 -> 1877/755)
-        } else if (gcProfile()) {
+        if (gcProfile()) {
             // GameCube 720p x3 16:9: HScale 711 gives square cells (54x54 canvas px) on the 16:9 picture; values from the
             // 2026-11-30 dump of the 240p suite, grid centred in the capture (209..1072 of 1280).
             m = {777, 683, 1935, 560, 1960, 672, 745, 26, 24, 26, 234}; // (after v140k) at ADC 2562, the 2026-12-02 dump
@@ -2758,13 +2263,6 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
             // with 2286 / 141 left the picture broken until the scale was touched).
             if (gcProfile())
                 m = {427, 409, 2288, 140, 2320, 338, 750, 26, 108, 110, 302};
-        } else if (pce) {
-            // v76: the measured x5 states. HB_ST and HB(d)_ST both sit at 2328, which is what stopped the corrupted columns.
-            // 320 px uses HScale 389 instead of 385 (385 glitched), plus the SDRAM clock raised below.
-            if (nativeWidth == 320)
-                m = {389, 409, 2333, 167, 2328, 346, 750, 26, 110, 112, 302};
-            else
-                m = {482, 409, 2333, 167, 2328, 346, 750, 26, 122, 124, 152};
         } else if (snes) {
             // (after v127f) THE SNES x5 CRT (dump 2026-11-24 23:44): HScale 401 = 6 whole columns (1536 px, 1.20 against
             // the TV's 1.25: the choice for now, clean; 385 can still be tried). Needs 144 MHz phase 11, below in memDefaultFor.
@@ -2777,18 +2275,6 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
             // clean at x3 (the old SNES-like values 2322/2328 left HB_ST well below HB(d)_ST, the cause suspected for the sparkle)
             m = {481, 409, 2282, 137, 2320, 338, 750, 26, 107, 109, 134}; // v61: the refined timings
         }
-    // (after v123c) 2026-11-22: the PC Engine's 720p x3 4:3 moves two fine steps left (hbSt and hbSp -2)
-    // and its left border opens two fine steps (dHbSp -2, less black on that side). Both widths.
-    } else if (pce && !fill) {
-        // v72: PC Engine 720p x3 (4:3), the hand-centred windows, written down while the scale was still on the shared
-        // 601 / 481; the grid measurements put the whole-column values at 603 and 483 (a 0.3 % difference, about 3 px over the
-        // picture), so the scale here is the measured one and the picture may sit up to 2 px off the centring. The vertical
-        // window 745 / 27 is the one the later PC Engine dumps show in every mode.
-        if (nativeWidth == 320)
-            m = {491, 683, 2229, 161, 2266, 382, 745, 27, 23, 25, 152}; // (after v141) at ADC 2387, the dump of 2026-12-04; before: {482, 683, 2257, 161, 2256, 382, 745, 27, 25, 27, 152}; // (after v123l) 5 fine touches left (HBIN 142 before); (after v123e) the dump of 2026-11-22 08:57: HBIN 148 -> 142 // v76: the centred state at 482 (chosen over 483); (after v111g) IF VB 23/25 -> 25/27, the vertical of 2026-11-18 08:00 (measured 5.005 columns, 1280 px, centred)
-        else
-            m = {612, 683, 2046, 390, 2094, 537, 745, 27, 25, 27, 168}; // (after v141) at ADC 2387, the dump of 2026-12-04 (cells 4:3 exact); before: {603, 683, 2062, 366, 2090, 542, 745, 27, 25, 27, 132}; // (after v126c) the dump: DIS HB 2090/542 (2062/566 before). (after v123l) 5 fine touches left (HBIN 122 before); (after v123e) the dump of 2026-11-22 08:59: HB_ST 2194 -> 2062, HBIN 130 -> 122 // v75: re-centred at scale 603 and measured; (after v111g) IF VB 25/27, the same height as the 320 px of 2026-11-18 (4.000 columns confirmed)
-                                                                        // on the grid: 4.008 columns, 1026 px, centre 959 of 1920
     } else if (gcProfile() && !fill && !x4 && !x5) {
         // GameCube 720p x3 4:3: HScale 533 gives square cells (108x108 canvas px) in the 4:3 canvas; windows and IF
         // values come from the stock preset dump, which was already centred within ~2.5 canvas px.
@@ -2807,16 +2293,6 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         // made some lines tremble); the x4 vertical part is set below
         m = {603, 683, 2203, 353, 2060, 569, 722, 52, 8, 10, 120}; // v61: Mega Drive vertical window 722/52 (the border), as the 320 px entry
     }
-    // (after v124d) THE NEW BUTTONS: the PC Engine's middle dot clock (its 320 and 352 px games) in whole pixels, 720p x3 only.
-    // Measured on 2026-11-23 with the suite grids (48 px square cells in 16:9; 64 px signal = 48 in a 4:3 canvas).
-    // integer1080Centered 3 = 320 px, 4 = 352 px. In 4:3 both are the same registers (the 352 loses 16 px a side).
-    if (pce && !fill && !x4 && !x5 && (rto->integer1080Centered == 3 || rto->integer1080Centered == 4)) {
-        if (w169)
-            m = (rto->integer1080Centered == 3) ? Mode720{585, 683, 2008, 225, 2047, 584, 745, 27, 15, 17, 32}  // (after v141) at ADC 2275 (455 x 5), the dump of 2026-12-05
-                                                : Mode720{585, 683, 2074, 286, 2115, 517, 745, 27, 25, 27, 102}; // (after v141) at ADC 2275, the dump of 2026-12-05 (352 grid centred)
-        else
-            m = Mode720{452, 683, 2394, 124, 2398, 382, 745, 27, 25, 27, 174}; // (after v130f) the dump of 2026-11-28 03:39: with DIS HB 2402 (8 over HB_ST) the picture came out split in two until «deshacer escala» wrote 2398; 4 over HB_ST is the clean state
-    }
     if (x4) {
         // v48: x4 = the x3 horizontal placement with 4 lines per game line (VScale 512), cropped to 180 lines (IF VB 62/64 from the SNES x4)
         m.vscale = 512;
@@ -2824,19 +2300,6 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         m.dVbSp = 26;
         m.ifVbSt = 62;
         m.ifVbSp = 64;
-        if (pce) { // v76: the crop positioned by hand, both widths
-            m.ifVbSt = 84;
-            m.ifVbSp = 86;
-        }
-        // (after v123k) the PC Engine x4 has its own entries, independent of the x3 4:3 ones it used to
-        // borrow. Starting values = that borrowed placement + the five fine touches to the left (HBIN +10). Change these
-        // without touching the x3 4:3 and the other way round.
-        if (pce && !fill) {
-            if (nativeWidth == 320)
-                m = {482, 512, 2257, 161, 2256, 382, 750, 26, 84, 86, 152};
-            else
-                m = {603, 512, 2062, 366, 2094, 538, 750, 26, 84, 86, 132}; // (after v126c) the dump 16:9 256: DIS HB 2094/538 (2062/566 before).
-        }
         // (after v127e) THE MEGA DRIVE x4 320 px (dump of 2026-11-24 13:00): the x3 16:9 grid (48 px square
         // cells, the 960 px 4:3 area) made 4/3 bigger: 64 x 64 px cells checked on the capture, a few px over each side.
         if (!pce && !snes && !fill && nativeWidth == 320)
@@ -2864,64 +2327,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         if (gcProfile())
             m = {580, 512, 2158, 315, 2178, 456, 750, 26, 67, 69, 226}; // (after v140k) at ADC 2562, the 2026-12-02 dump
     }
-    // (after v143b) the Saturn at 60 Hz: its PAL 720p values as they are (x3 16:9, x3 4:3, x4), at ADC 2562
-    const bool sat60 = settingsProfile() == CONSOLE_PROFILE_SATURN && rto->videoStandardInput <= 2 &&
-                       (uopt->integer720 == 4 || uopt->integer720 == 1 || uopt->integer720 == 3 || uopt->integer720 == 2) &&
-                       !uopt->integer720Fill;
-    if (sat60) {
-        if (uopt->integer720 == 2)
-            // (after v145b) x5, 320 px, MEASURED at 60 Hz at ADC 2562 (2135 needs a scale too low): HScale 420 gave 159.5 x 160 px
-            // cells (VScale was 409 by hand; 410 = 5 whole lines); 419 for the last 0.3 %. Centred
-            m = Mode720{419, 410, 2280, 141, 2352, 386, 745, 26, 110, 112, 370}; // recentred by hand at 419 / 410
-        else if (uopt->integer720 == 4)
-            m = Mode720{699, 683, 2023, 504, 2039, 606, 746, 24, 11, 13, 250}; // (after v143c) MEASURED at 60 Hz: cells 95.5 x 95.5
-                                                                               // on a 2560 x 1440 capture, centred
-        else if (uopt->integer720 == 1)
-            m = Mode720{524, 683, 144, 248, 2383, 386, 746, 24, 11, 13, 248}; // (after v143c) MEASURED at 60 Hz (2026-12-07): the
-                                                                              // NTSC output line is longer (HT 2419 against the PAL
-                                                                              // 2159), so the scale is 587 x 2159 / 2419. Cells 95.5 x
-                                                                              // 95.5 on a 1920 x 1440 capture, centred
-        else
-            m = Mode720{521, 512, 2397, 264, 2402, 375, 746, 24, 73, 75, 270}; /* (after v146b) checked on screen, HBIN 266 -> 270 */ // (after v144) 524 -> 521: 127.4 -> ~128 px cells, not checked on screen // (after v143c) MEASURED at 60 Hz: the x3 4:3 enlarged
-                                                                               // 4/3; cells 127.4 x 128 on 2560 x 1440, centred
-    }
-    // (after v146) the 352 px button at 60 Hz, measured mode by mode at ADC 2275 = 455 x 5 (those not measured keep the 320 values)
-    bool sat60w352 = false;
-    if (sat60 && rto->integer1080Centered == 4 && uopt->integer720 == 4) {
-        m = Mode720{583, 683, 2094, 369, 2118, 534, 745, 24, 9, 11, 130}; // x3 16:9: cells 95.5 x 95.5, centred
-        sat60w352 = true;
-    }
-    if (sat60 && rto->integer1080Centered == 4 && uopt->integer720 == 1) {
-        m = Mode720{438, 683, 58, 161, 2366, 354, 745, 24, 9, 11, 207}; // x3 4:3: cells 95.6 x 95.6, centred
-        sat60w352 = true;
-    }
-    if (sat60 && rto->integer1080Centered == 4 && uopt->integer720 == 3) {
-        m = Mode720{436, 512, 2270, 187, 2378, 339, 746, 24, 73, 75, 234}; // x4: cells 128 x 128, centred
-        sat60w352 = true;
-    }
-    // x5: no multiple of 455 fits (2275 and 2562 / 2730 leave garbage over the sides); ADC 2400, not a multiple, with
-    // HScale 369: cells 159.6 x 159.9, centred. A curiosity rather than a mode of its own
-    bool sat60x5w352 = false;
-    if (sat60 && rto->integer1080Centered == 4 && uopt->integer720 == 2) {
-        m = Mode720{369, 410, 2323, 136, 2323, 387, 745, 26, 110, 112, 398};
-        sat60x5w352 = true;
-    }
     write720(m);
-    if (sat60 && sat60x5w352) {
-        pceClock(2400, 1200, 1150, 116);
-        SerialM.println(F("[3x4x-v147c] 720p x5 | Saturn PAL @60Hz | 352 px | ADC 2400"));
-    } else if (sat60 && sat60w352) {
-        pceClock(2275, 1137, 1088, 116);
-        SerialM.println(F("[3x4x-v147c] 720p | Saturn PAL @60Hz | 352 px | ADC 2275"));
-    } else if (sat60) {
-        gcClock(2562, 1281, 1232);
-        // (after v144) the button and the clock really in force: the lines before (stock ADC clock 2345, «256 px sources»)
-        // belong to the preset loading, before the Saturn's own values are written
-        SerialM.println(uopt->integer720 == 4 ? F("[3x4x-v147c] 720p x3 16:9 | Saturn PAL @60Hz | ADC 2562")
-                        : uopt->integer720 == 1 ? F("[3x4x-v147c] 720p x3 4:3 | Saturn PAL @60Hz | ADC 2562")
-                        : uopt->integer720 == 2 ? F("[3x4x-v147c] 720p x5 | Saturn PAL @60Hz | ADC 2562")
-                                                : F("[3x4x-v147c] 720p x4 | Saturn PAL @60Hz | ADC 2562"));
-    }
     // (after v140k) GameCube: 720p at ADC 2562 = 427 x 6 (see gcClock); the x5 is not offered for this console
     // only on a 15 kHz source: through the ODV at 480p the line is half as long and the preset's own clock is the one that
     // was tried there (720p x3 / x4 came out right)
@@ -2929,25 +2335,6 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         gcClock(2562, 1281, 1232);
     else if (gcProfile() && uopt->integer720 != 2)
         gc720Old();
-    if (pceProfile() && rto->presetID == 0x03 && (uopt->integer720 == 1 || uopt->integer720 == 4) && !uopt->integer720Fill &&
-        rto->videoStandardInput <= 2) {
-        const bool whole = (rto->integer1080Centered == 3 || rto->integer1080Centered == 4);
-        const bool w = (uopt->integer720 == 4);
-        if (whole && w)
-            pceClock(2275, 1137, 1088, 80);
-        else if (!whole)
-            pceClock(2387, 1193, (w && nativeWidth == 320) ? 1140 : 1144, (w && nativeWidth == 320) ? 176 : 116);
-        else if (GBS::PLLAD_MD::read() != 2345) {
-            // the 4:3 of the 320 / 352 px buttons: back to the stock clock when another mode left its own (a switch in place
-            // does not reload the preset)
-            GBS::PLLAD_MD::write(2345);
-            latchPLLAD();
-            delay(1);
-            updateClampPosition();
-            updateCoastPosition(0);
-            applyIfRecipe();
-        }
-    }
 }
 
 // v62: 960p x4 (1280x960) and 480p x2 (720x480). Both stock presets already use PLLAD_MD 2345 and HScale 512, so the
@@ -2960,6 +2347,8 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
 // nothing, so the placement is an estimate to be corrected with the move / edge buttons.
 void integerLowApply(uint16_t nativeWidth)
 {
+    if (!consoleHasOwnModes())
+        return; // (after v148zs) a console with no measurements: the factory preset places the picture
     const bool x2 = (uopt->integerLow == 2); // 480p x2
     const bool snes = snesProfile();
     Mode720 m;
@@ -2982,6 +2371,7 @@ void integerLowApply(uint16_t nativeWidth)
         }
     }
     write720(m);
+    setAndLatchPhaseADC(); // (after v148n) the console's ADC phase (Saturn 24) or the one set by hand
 }
 
 void integerLowLoad()
@@ -2998,7 +2388,7 @@ void integerLowLoad()
     const uint16_t w = consoleModeLoadWidth(((snesProfile() && !pceProfile()) || (x2 && uopt->integer1080Narrow)) ? 256 : 320); // (after v107v)
     rto->integer1080Centered = (w == 320) ? 1 : 2; // (after v123i) before the placement: its border record
     integerLowApply(w);
-    SerialM.print(x2 ? F("[3x4x-v147c] 480p x2 loaded for ") : F("[3x4x-v147c] 960p x4 loaded for "));
+    SerialM.print(x2 ? F("[3x4x-v155l] 480p x2 loaded for ") : F("[3x4x-v155l] 960p x4 loaded for "));
     SerialM.print(w);
     SerialM.println(F(" px sources (ROUND 1: estimated placement, correct it with move / borders)"));
 }
@@ -3017,13 +2407,13 @@ void integer720Load()
     // (after v124d) the PC Engine's 320 / 352 px whole-pixel buttons, if that is what this console used last (720p x3 only)
     {
         const uint8_t mid = consoleModePendingMid();
-        if (mid && pceProfile() && (uopt->integer720 == 1 || uopt->integer720 == 4))
+        if (mid && pceProfile() && (uopt->integer720 == 1 || uopt->integer720 == 4 || uopt->integer720 == 3)) // (after v153c) the x4 too
             rto->integer1080Centered = mid;
         if (mid && settingsProfile() == CONSOLE_PROFILE_SATURN)
             saturnWidth = mid; // (after v145b) the width this Saturn was last used in
     }
     integer720Apply(w);
-    SerialM.print(F("[3x4x-v147c] 720p x"));
+    SerialM.print(F("[3x4x-v155l] 720p x"));
     SerialM.print(uopt->integer720 == 2 ? 5 : (uopt->integer720 == 3 ? 4 : 3));
     SerialM.print(F(" loaded for "));
     SerialM.print(w);
@@ -3103,45 +2493,28 @@ static void memDefaultFor(uint8_t slot, uint8_t step, uint8_t *clock, uint8_t *p
 {
     *clock = 0;
     *phase = 0;
+    // (after v153) THE MODE TABLE gives the memory of every mode that has a row, whatever the console: one row per mode and
+    // one source of truth (the DOLOR rows of the Saturn included: the lines state is part of the key). What the user sets still wins over this, as everywhere else. The modes of a console that have no
+    // row yet keep the older lists below
+    {
+        const ModeRow *row = modeTableFind();
+        if (row != nullptr) {
+            *clock = row->memClock;
+            *phase = row->memPhase;
+            return;
+        }
+    }
     // v107n: DOLOR has one placement whatever the size step, measured at 129 MHz phase 13 in both modes
     if (slot < 16 && linesDolorSlot(slot)) {
         *clock = 7;
         *phase = 13;
-        if (settingsProfile() == CONSOLE_PROFILE_SATURN && slot == 8)
-            *clock = 3; // (after v146b) the Saturn's DOLOR 4:3: 162 MHz, phase 13
-        if (settingsProfile() == CONSOLE_PROFILE_SATURN && slot == 11)
-            *clock = 5; // (after v146b) the Saturn's DOLOR 16:9: 185 MHz, phase 13
-        if (settingsProfile() == CONSOLE_PROFILE_SATURN && slot == 14) {
-            // (after v146b) the Saturn's DOLOR 1080p: 16:9 162 MHz phase 15; 4:3 185 MHz phase 8
-            *clock = tv43Active() ? 5 : 3;
-            *phase = tv43Active() ? 8 : 15;
-        }
         return;
     }
-    // (after v145b) THE SATURN: the memory clock and phase of each dump it was measured with (2026-12-07). Clock codes as
-    // below: 7 = 129 MHz, 3 = 162, 5 = 185, 2 = feedback, 8 = 108 (PLL_MS 0). What the user sets still wins.
-    if (settingsProfile() == CONSOLE_PROFILE_SATURN) {
-        const bool w352 = rto->integer1080Centered == 4;
-        const bool tv = tv43Active();
-        switch (slot) {
-            case 0: *clock = w352 ? 7 : 2; *phase = 13; break;                       // 60 Hz 720p x3 4:3: feedback 13; 352 px 129 13
-            case 2: *clock = w352 ? 4 : 2; *phase = 13; break;                       // 60 Hz 720p x4: feedback 13; 352 px 144 13
-            case 3: *clock = w352 ? 7 : 2; *phase = 13; break;                        // 60 Hz 720p x3 16:9: feedback 13; 352 px 129 13 (thin lines at feedback)
-            case 6: *clock = (w352 && tv) ? 4 : 7; *phase = 13; break;              // 60 Hz 1080p x4: 129 13; 352 px 4:3 144 13
-            case 1: *clock = w352 ? 7 : 4; *phase = 13; break;                       // 60 Hz 720p x5: 144 13; 352 px 129 13
-            case 5: if (tv && w352) { *clock = 4; *phase = 14; } else if (tv) { *clock = 2; *phase = 15; } else { *clock = 7; *phase = 13; } break; // 60 Hz 1080p x5: 4:3 feedback 15 (352: 144 14), 16:9 129 13
-            case 8: case 10: case 11: *clock = 7; *phase = 13; break;                // PAL 720p x3 4:3 / x4 / x3 16:9: 129, 13
-            case 9: *clock = 7; *phase = 8; break;                                   // PAL 720p x5: 129, 8
-            case 14: if (w352 && !tv) { *clock = 8; *phase = 15; } else { *clock = 3; *phase = 15; } break; // PAL 1080p x4: 162 15 (352 16:9: 108 15)
-            case 13:                                                                 // PAL 1080p x5
-                if (!w352) { *clock = 5; *phase = 13; }                              // 320: 185, 13
-                else if (tv) { *clock = 7; *phase = 13; }                            // 352 4:3: 129, 13
-                else { *clock = 3; *phase = 15; }                                    // 352 16:9: 162, 15
-                break;
-            default: break;
-        }
+    if (settingsProfile() == 3)
+        return; // the PC Engine has a row for every mode it offers; one that has none keeps the preset's own memory
+    // (after v155b) THE SATURN has a row for every mode it offers (ModeTable), memory included; one that has none keeps the preset's own memory
+    if (settingsProfile() == CONSOLE_PROFILE_SATURN)
         return;
-    }
     switch (slot) {
         // (after v127f) NTSC 720p x5, SNES CRT only (the dump 23:44): 144 MHz, phase 11. The 256 keeps the preset's own.
         case 1:
@@ -3202,6 +2575,14 @@ static void memDefaultFor(uint8_t slot, uint8_t step, uint8_t *clock, uint8_t *p
 // modes keep one setting, on slot 0, whatever step a PAL mode left in sizeStep.
 static uint8_t memStepKey(uint8_t slot)
 {
+    // (after v148p) THE SATURN: it has no size steps, so its RAM settings no longer depend on the step byte (which is
+    // global and which the other consoles change) nor share one key between the two widths. 0 = 320 px, 1 = 352 px,
+    // 2 = DOLOR (which used to share the slot of the normal mode it replaces). Every width and DOLOR keeps its own pair.
+    if (settingsProfile() == CONSOLE_PROFILE_SATURN) {
+        if (slot < 16 && linesDolorSlot(slot))
+            return 2;
+        return (rto->integer1080Centered == 4) ? 1 : 0;
+    }
     if (slot < 8)
         return 0;
     const uint8_t st = uopt->sizeStep & 3;
@@ -3223,8 +2604,6 @@ static uint8_t memLegacyClock[16][4];
 // without that part reads as zeros = the mode's own defaults; an older firmware ignores the extra bytes).
 static uint8_t memClock43[16][4];
 static uint8_t memPhase43[16][4];
-static inline uint8_t (*memClockTab())[4] { return (tv43Active() && !gcProfile()) ? memClock43 : uopt->memClockStep; }
-static inline uint8_t (*memPhaseTab())[4] { return (tv43Active() && !gcProfile()) ? memPhase43 : uopt->memPhaseStep; }
 static uint8_t memLegacyPhase[16][4];
 static bool memLegacyKept = false;
 static int16_t memLoadedConsole = -1;
@@ -3321,33 +2700,120 @@ void memSettingsEnsureLoaded()
     f.close();
 }
 
-void memSettingsSave()
+// (after v148p) THE RAM OF EACH MODE, ONE RECORD PER REAL MODE. The old tables above kept it per slot and per "step", and the
+// step did not tell the modes apart (NTSC: always 0, so 256 / CRT / 320 / wide shared one pair; PAL: the global size step, which
+// the PC Engine's 320 / 352 px buttons do not move; DOLOR shared the slot of the normal mode; the GameCube's 4:3 shared the 16:9;
+// the 15 and 31 kHz sources and the Dreamcast's 240p / 480i / VGA shared too). Now the pair is stored in /memv<console>.bin, two
+// bytes a record (1 = written, then clock digit << 4 | phase), at the key of the mode on screen:
+//   slot (0..15) * 32 + (4:3 ? 16 : 0) + shape,   shape = 15 for DOLOR, otherwise width + 5 * signal
+//   width: 0 = 256 px, 1 = CRT / 320 px, 2 = wide / fill, 3 = 320 px whole, 4 = 352 px whole
+//   signal: 0 = 240p / 288p, 1 = 480i / 576i (Dreamcast, Saturn) or the GameCube at 31 kHz, 2 = Dreamcast VGA
+// A record never written reads as what the old table held for the same mode on screen (nothing already tuned is lost; the old
+// tables are not written any more, so they stay as they were); DOLOR of the other consoles starts from the firmware's own pair.
+static uint16_t memStoreKey(uint8_t slot)
+{
+    uint8_t shape;
+    if (linesDolorSlot(slot)) {
+        shape = 15;
+    } else {
+        uint8_t w;
+        const uint8_t cen = rto->integer1080Centered;
+        if (settingsProfile() == CONSOLE_PROFILE_SATURN)
+            w = (cen == 4) ? 4 : 3;
+        else if (cen == 3 || cen == 4)
+            w = cen;
+        // (after v153f) the second stop of the CRT cycle. shape = w + 5 * signal, so w cannot grow past 4: this console has
+        // no interlaced or VGA signal, which leaves shapes 5 to 14 free, and 5 is given to it. Without this the two stops
+        // of the cycle shared one record of memory
+        else if (cen == 5)
+            w = 5;
+        else if (slot < 8)
+            w = (uopt->integer720Fill || uopt->integer1080Wide) ? 2 : (cen == 2 ? 0 : 1);
+        else
+            w = memStepKey(slot);
+        uint8_t sig = 0;
+        const uint8_t dc = dcSignal();
+        if (dc == 3 || dc == 4)
+            sig = 1;
+        else if (dc == 5)
+            sig = 2;
+        else if (gcProfile() && rto->videoStandardInput > 2)
+            sig = 1;
+        else if (settingsProfile() == CONSOLE_PROFILE_SATURN && ilState == 1)
+            sig = 1;
+        shape = (uint8_t)(w + 5 * sig);
+    }
+    return (uint16_t)(slot * 32 + (tv43Active() ? 16 : 0) + shape);
+}
+
+static void memStorePath(char *out, uint8_t console)
+{
+    snprintf(out, 20, "/memv%u.bin", (unsigned)console);
+}
+
+// the pair of the mode on screen, loaded when the mode (or the console) changes
+static int16_t memCacheKey = -1;
+static int16_t memCacheConsole = -1;
+static uint8_t memCacheClock = 0;
+static uint8_t memCachePhase = 0;
+
+static bool memCacheLoad()
 {
     memSettingsEnsureLoaded();
+    const uint8_t i = memSettingIndex();
+    if (i >= 16)
+        return false;
+    const uint8_t console = settingsProfile();
+    const uint16_t key = memStoreKey(i);
+    if (memCacheKey == (int16_t)key && memCacheConsole == (int16_t)console)
+        return true;
+    memCacheKey = (int16_t)key;
+    memCacheConsole = (int16_t)console;
+    uint8_t rec[2] = {0, 0};
     char path[20];
-    memSettingsPath(path, settingsProfile());
-    File f = LittleFS.open(path, "w");
+    memStorePath(path, console);
+    File f = LittleFS.open(path, "r");
+    if (f) {
+        if (f.size() >= (size_t)(key + 1) * 2 && f.seek((size_t)key * 2))
+            f.read(rec, 2);
+        f.close();
+    }
+    if (rec[0] == 1) {
+        memCacheClock = (rec[1] >> 4) & 0x0f;
+        memCachePhase = rec[1] & 0x0f;
+    } else if (linesDolorSlot(i) && console != CONSOLE_PROFILE_SATURN) {
+        memCacheClock = 0; // DOLOR starts from its own pair, not from the normal mode's
+        memCachePhase = 0;
+    } else {
+        const bool t43 = tv43Active() && !gcProfile();
+        const uint8_t k = memStepKey(i);
+        memCacheClock = (t43 ? memClock43 : uopt->memClockStep)[i][k] & 0x0f;
+        memCachePhase = (t43 ? memPhase43 : uopt->memPhaseStep)[i][k] & 0x0f;
+    }
+    return true;
+}
+
+void memSettingsSave()
+{
+    if (!memCacheLoad())
+        return;
+    char path[20];
+    memStorePath(path, settingsProfile());
+    File f = LittleFS.open(path, LittleFS.exists(path) ? "r+" : "w+");
     if (!f) {
-        SerialM.println(F("[3x4x-v147c] memory settings: could not open the file"));
+        SerialM.println(F("[3x4x-v148p] memory settings: could not open the file"));
         return;
     }
-    const char *hex = "0123456789abcdef";
-    for (uint8_t i = 0; i < 16; i++) {
-        for (uint8_t k = 0; k < 4; k++) {
-            char d[2];
-            d[0] = hex[uopt->memClockStep[i][k] & 0x0f];
-            d[1] = hex[uopt->memPhaseStep[i][k] & 0x0f];
-            f.write((const uint8_t *)d, 2);
-        }
+    const size_t at = (size_t)memCacheKey * 2;
+    if (f.size() < at) { // grow the file with empty records up to this one
+        f.seek(f.size());
+        const uint8_t zero[2] = {0, 0};
+        while (f.size() < at)
+            f.write(zero, 2);
     }
-    for (uint8_t i = 0; i < 16; i++) { // the 4:3 part (after v127q)
-        for (uint8_t k = 0; k < 4; k++) {
-            char d[2];
-            d[0] = hex[memClock43[i][k] & 0x0f];
-            d[1] = hex[memPhase43[i][k] & 0x0f];
-            f.write((const uint8_t *)d, 2);
-        }
-    }
+    f.seek(at);
+    const uint8_t rec[2] = {1, (uint8_t)((memCacheClock << 4) | (memCachePhase & 0x0f))};
+    f.write(rec, 2);
     f.close();
 }
 
@@ -3357,13 +2823,14 @@ void memSettingsResetMode()
     typedef TV5725<GBS_ADDR> GBS;
     const uint8_t i = memSettingIndex();
     if (i >= 16) {
-        SerialM.println(F("[3x4x-v147c] factory memory: not one of the modes with a setting of its own"));
+        SerialM.println(F("[3x4x-v155l] factory memory: not one of the modes with a setting of its own"));
         return;
     }
-    memSettingsEnsureLoaded();
+    if (!memCacheLoad())
+        return;
     const uint8_t k = memStepKey(i);
-    memClockTab()[i][k] = 0;
-    memPhaseTab()[i][k] = 0;
+    memCacheClock = 0; // (after v148p) saved as a written record of zeros: it reads as the firmware's pair, not as the old table
+    memCachePhase = 0;
     memSettingsSave();
     uint8_t clock, phase;
     memDefaultFor(i, k, &clock, &phase);
@@ -3371,7 +2838,7 @@ void memSettingsResetMode()
     // its own in memDefaultFor (0 / 0 = "whatever the preset loads") and writing nothing left the 185 MHz in the chip.
     // With no pair of its own the only way back is to load the preset again, which is what carries those registers.
     if (!clock && !phase) {
-        SerialM.println(F("[3x4x-v147c] factory memory: this mode has no pair of its own, loading the preset again"));
+        SerialM.println(F("[3x4x-v155l] factory memory: this mode has no pair of its own, loading the preset again"));
         applyPresets(rto->videoStandardInput);
         return;
     }
@@ -3385,22 +2852,18 @@ void memSettingsResetMode()
     }
     ResetSDRAM();
     scanlinesAfterSdramReset();
-    SM_PRINTF("[3x4x-v147c] factory memory for %s: clock %u (%u MHz), phase %u/15\n", memModeName(), (unsigned)clock,
+    SM_PRINTF("[3x4x-v155l] factory memory for %s: clock %u (%u MHz), phase %u/15\n", memModeName(), (unsigned)clock,
               (unsigned)memClockMhzFor(clock), (unsigned)phase);
 }
 
 uint8_t *memClockOwn()
 {
-    memSettingsEnsureLoaded();
-    const uint8_t i = memSettingIndex();
-    return (i < 16) ? &memClockTab()[i][memStepKey(i)] : nullptr;
+    return memCacheLoad() ? &memCacheClock : nullptr;
 }
 
 uint8_t *memPhaseOwn()
 {
-    memSettingsEnsureLoaded();
-    const uint8_t i = memSettingIndex();
-    return (i < 16) ? &memPhaseTab()[i][memStepKey(i)] : nullptr;
+    return memCacheLoad() ? &memCachePhase : nullptr;
 }
 
 // (after v130) 2026-11-28: RAM settings were not kept. Clock 0 (108 MHz) and phase 0 were
@@ -3421,9 +2884,10 @@ void memEffective(uint8_t *clock, uint8_t *phase)
     uint8_t defClock, defPhase;
     memDefaultFor(i, memStepKey(i), &defClock, &defPhase); // v107q: the step as the mode counts it (no fill on the MD)
     // v107m: the user's choice for THIS STEP of the mode, otherwise the step's measured pair
-    const uint8_t k = memStepKey(i);
-    const uint8_t c = memClockTab()[i][k];
-    const uint8_t ph = memPhaseTab()[i][k];
+    if (!memCacheLoad())
+        return;
+    const uint8_t c = memCacheClock;
+    const uint8_t ph = memCachePhase;
     if (c & 0x08) {
         memLastExplicit = true;
         *clock = c & 7;
@@ -3455,6 +2919,7 @@ bool applyMemSettings()
         GBS::MEM_PAD_CLK_INVERT::write((v >> 3) & 1);
         wrote = true;
     }
+    setAndLatchPhaseADC(); // (after v148n) the mode is placed and its clock written: the console's ADC phase default (Saturn at a multiple clock)
     return wrote;
 }
 
@@ -3582,6 +3047,13 @@ static bool linesSlotHasRow(uint8_t slot)
     if (dcSignal() >= 1 && dcSignal() <= 4)
         return false; // (after v107z) the Dreamcast's modes show all its lines, measured: no 240 / DOLOR row
     const uint8_t prof = activeConsoleProfile();
+    // (after v148zm) THE SATURN: measured on its own, starting from the 720p x3 4:3 mode and squashing the vertical until the
+    // PAL frame fits (VScale 822: the picture takes 83.3 % of the height, the 240 lines of a frame of 288, as a PAL TV showed
+    // a game that was not adapted). Only in that mode and only on the 320 px width
+    // (after v148zs) the width is read from saturnWidth (3 = 320, 4 = 352), which is the Saturn's own record: other paths
+    // leave integer1080Centered at 1 for a moment and restore it later, and in that window the row slipped into the 352 px
+    if (prof == CONSOLE_PROFILE_SATURN)
+        return (slot == 8 || slot == 11 || slot == 14) && saturnWidth != 4 && rto->integer1080Centered != 4;
     if (prof != 1 && prof != 2)
         return false;
     return slot == 8 || slot == 11 || slot == 14;
@@ -3604,6 +3076,8 @@ static bool linesSlotHasDolor(uint8_t slot)
     // offered: there the SNES runs its own path with the ADC at 80 %, which changes every horizontal value.
     if (!linesSlotHasRow(slot))
         return false;
+    if (activeConsoleProfile() == CONSOLE_PROFILE_SATURN)
+        return slot == 8 || slot == 11 || slot == 14; // (after v148zn) the two 720p x3 and the 1080p x4 16:9, all of 320 px
     if (activeConsoleProfile() == 1)
         return slot == 8 || slot == 11 || slot == 14;
     return slot == 8 || slot == 11;
@@ -3660,18 +3134,18 @@ static void applyLinesOverride()
     const uint8_t slot = memSettingIndex();
     const uint8_t mode = linesModeEffective();
     if (mode == 2) {
+        // (after v153n) THE SATURN'S DOLOR is placed by its rows of the mode table (lines = 2), clock, window and memory
+        // included, so nothing is written here for it: only the rule that every DOLOR has, no scanlines
+        if (settingsProfile() == CONSOLE_PROFILE_SATURN) {
+            disableScanlines();
+            SerialM.println(F("[3x4x-v155l] lines: DOLOR"));
+            return;
+        }
         if (slot == 8) {
             // v107o: the DOLOR for 720p x3 4:3 (2026-11-12 17:08, the same Mega Drive): the PAL frame fills the 4:3 width at
             // HScale 576 (the 16:9 one, 768, times 0.75), the same squash (819) and open window, capture from line 10
             // (after v127q) THE SNES DOLOR positioned and with the edges, dump of 2026-11-25 15:52: DIS HB 2014/340 -> 1970/392
             // and HBIN 52 -> 64 (the rest as it was: HB 1949/125, DIS VB 748/26, IF VB 10/12). The Mega Drive keeps the old one.
-            // (after v146b) THE SATURN'S DOLOR, as a PAL TV showed it: the line at ADC 2345 (its own 2562 fills the sides with
-            // garbage once the picture is narrowed), HScale 583: the pixel 1.106 wide per line pair (PAL TV: 14.75 / 6.664 / 2
-            // = 1.107), the 320 px picture over 92 % of the width and the console's own border at the sides. Centred
-            if (settingsProfile() == CONSOLE_PROFILE_SATURN) {
-                write720(Mode720{583, 819, 1948, 269, 2026, 340, 748, 26, 10, 12, 210});
-                pceClock(2345, 1172, 1122, 116);
-            } else
             if (activeConsoleProfile() == 2)
                 write720(Mode720{576, 819, 1949, 125, 1970, 392, 748, 26, 10, 12, 64});
             else
@@ -3682,40 +3156,7 @@ static void applyLinesOverride()
             // per line (288 lines in 720), the vertical window open and the capture starting at line 11 for the top band
             // (after v127u) the dump of 2026-11-25 21:17 (Mega Drive PAL, 720p x3 16:9): everything as it was except HBIN 126 -> 146.
             // The Mega Drive only; the SNES keeps 126.
-            // (after v146b) THE SATURN'S DOLOR, 16:9, as a PAL TV showed it: ADC 2135 (2345 and 2562 leave garbage with the
-            // picture narrowed this far), HScale 707: the pixel 1.108 wide per line pair (PAL TV 1.107), the TV's 4:3 width in
-            // the middle of the 16:9 screen, the console's border at its sides. Centred
-            if (settingsProfile() == CONSOLE_PROFILE_SATURN) {
-                write720(Mode720{707, 819, 1761, 455, 1789, 587, 748, 26, 10, 12, 158});
-                pceClock(2135, 1067, 1018, 116);
-            } else
             write720(Mode720{768, 819, 1738, 429, 1816, 540, 745, 25, 11, 13, (uint16_t)(activeConsoleProfile() == 1 ? 146 : 126)});
-        } else if (slot == 14 && settingsProfile() == CONSOLE_PROFILE_SATURN) {
-            // (after v146b) THE SATURN'S DOLOR, 1080p x4, as a PAL TV showed it: ADC 2135, HScale 940 (pixel 1.11 per line pair,
-            // PAL TV 1.107), VScale 547, the TV's 4:3 width in the middle of the 16:9 screen. Centred
-            // 4:3 (the same memory slot as 16:9, so the shape is chosen here): ADC 1900 (2135 piles garbage over the picture
-            // once it is narrowed), HScale 631: pixel 1.107 in the 4:3 view, exactly the PAL TV's. Centred
-            const bool d43 = tv43Active();
-            if (d43)
-                pceClock(1900, 950, 896, 104);
-            else
-                pceClock(2135, 1067, 1014, 104);
-            GBS::VDS_HSCALE::write(d43 ? 631 : 940);
-            GBS::VDS_HSCALE_BYPS::write(0);
-            GBS::VDS_VSCALE::write(547);
-            GBS::VDS_VSCALE_BYPS::write(0);
-            GBS::VDS_HB_ST::write(d43 ? 1275 : 1281);
-            GBS::VDS_HB_SP::write(d43 ? 61 : 141);
-            GBS::VDS_DIS_HB_ST::write(d43 ? 1374 : 1209);
-            GBS::VDS_DIS_HB_SP::write(d43 ? 163 : 303);
-            GBS::VDS_DIS_VB_ST::write(1061);
-            GBS::VDS_DIS_VB_SP::write(99);
-            GBS::VDS_VB_ST::write(80);
-            GBS::VDS_VB_SP::write(82);
-            GBS::IF_VB_ST::write(47);
-            GBS::IF_VB_SP::write(49);
-            GBS::IF_HBIN_ST::write(0);
-            GBS::IF_HBIN_SP::write(d43 ? 218 : 94);
         } else if (slot == 14) {
             // the DOLOR of 2026-11-12 15:49: 3.75 lines per line (288 in 1080). The memory window goes to 70 / 72: at the
             // 80 / 82 it fell inside the picture (which starts at 76) and drew a black line across the top band.
@@ -3739,7 +3180,7 @@ static void applyLinesOverride()
         // DOLOR: no scanlines (they cannot line up with 2.5 or 3.75 lines per line). The preference is left alone, so they
         // come back by themselves on leaving DOLOR; enableScanlines() refuses while DOLOR is on.
         disableScanlines();
-        SerialM.println(F("[3x4x-v147c] lines: DOLOR"));
+        SerialM.println(F("[3x4x-v155l] lines: DOLOR"));
         return;
     }
     if (mode == 1) {
@@ -3764,7 +3205,7 @@ static void applyLinesOverride()
             GBS::VDS_VB_ST::write((uint16_t)(nsp - 6));
             GBS::VDS_VB_SP::write((uint16_t)(nsp - 4));
         }
-        SerialM.print(F("[3x4x-v147c] lines: 240, window "));
+        SerialM.print(F("[3x4x-v155l] lines: 240, window "));
         SerialM.print(nst);
         SerialM.print('/');
         SerialM.println(nsp);
@@ -3854,7 +3295,7 @@ static void mdPal1080x5Measured()
     GBS::IF_VB_SP::write(92);
     GBS::IF_HBIN_ST::write(0);
     GBS::IF_HBIN_SP::write(hbin[st]);
-    SerialM.print(F("[3x4x-v147c] 1080p x5 PAL | Mega Drive | step "));
+    SerialM.print(F("[3x4x-v155l] 1080p x5 PAL | Mega Drive | step "));
     SerialM.print(st + 1);
     SerialM.println(sq ? F(" (256): measured placement") : F(": measured placement"));
 }
@@ -3917,9 +3358,9 @@ static void mdPal1080Measured()
         GBS::VDS_DIS_HB_ST::write(1079);
         GBS::VDS_DIS_HB_SP::write(412);
         GBS::IF_HBIN_SP::write(197);
-        SerialM.println(F("[3x4x-v147c] 1080p x4 PAL | Mega Drive | 256 px at ADC clock 1759 (4 x 4): measured placement"));
+        SerialM.println(F("[3x4x-v155l] 1080p x4 PAL | Mega Drive | 256 px at ADC clock 1759 (4 x 4): measured placement"));
     }
-    SerialM.print(F("[3x4x-v147c] 1080p x4 PAL | Mega Drive | step "));
+    SerialM.print(F("[3x4x-v155l] 1080p x4 PAL | Mega Drive | step "));
     SerialM.print(st + 1);
     SerialM.println(sq ? F(" (256): measured placement") : F(": measured placement"));
 }
@@ -3997,6 +3438,11 @@ static int16_t edgeKeyNow()
     // (after v124d) the PC Engine's 352 px whole-pixel width (720p x3): a block of its own after the 4:3 one (max 6123)
     if (slot < 8 && rto->integer1080Centered == 4 && !uopt->integer720Fill && !uopt->integer1080Wide && !tv43Active())
         return (int16_t)(6200 + ((slot * 3) + lines) * CONSOLE_PROFILE_COUNT + settingsProfile());
+    // (after v153f) the second stop of the PC Engine's CRT cycle (width 5): its own block too, after the 6700 one (max
+    // 9055). Without it the two stops shared the record of the CRT button, so the position and the borders of one were laid
+    // over the other and the second came out moved with the sides showing
+    if (slot < 8 && rto->integer1080Centered == 5 && !uopt->integer720Fill && !uopt->integer1080Wide && !tv43Active())
+        return (int16_t)(8600 + ((slot * 3) + lines) * CONSOLE_PROFILE_COUNT + settingsProfile());
     // (after v124e) and in the 1080p x4 «4:3» both of them, apart from the CRT / 256 px 4:3 records (max 8523)
     if (tv43Active() && (rto->integer1080Centered == 3 || rto->integer1080Centered == 4))
         return (int16_t)(6700 + (((slot * 2) + (rto->integer1080Centered == 4 ? 1 : 0)) * 3 + lines) * CONSOLE_PROFILE_COUNT + settingsProfile());
@@ -4034,7 +3480,7 @@ static void edgeWrite(int16_t key, const int16_t *d, const char *file = EDGE_FIL
 {
     File f = LittleFS.open(file, LittleFS.exists(file) ? "r+" : "w+");
     if (!f) {
-        SerialM.println(F("[3x4x-v147c] borders: could not open the file"));
+        SerialM.println(F("[3x4x-v155l] borders: could not open the file"));
         return;
     }
     const size_t at = (size_t)key * 8;
@@ -4057,7 +3503,7 @@ static void edgesFlush()
     }
     edgeSaveAt = 0;
     edgeWrite(edgeKey, edgeLive);
-    SerialM.print(F("[3x4x-v147c] borders kept for this mode: left "));
+    SerialM.print(F("[3x4x-v155l] borders kept for this mode: left "));
     SerialM.print(edgeLive[0]);
     SerialM.print(F(", right "));
     SerialM.print(edgeLive[1]);
@@ -4083,7 +3529,7 @@ static void posFlush()
     }
     posSaveAt = 0;
     edgeWrite(posKey, posLive, POS_FILE);
-    SerialM.print(F("[3x4x-v147c] position kept for this mode: horizontal "));
+    SerialM.print(F("[3x4x-v155l] position kept for this mode: horizontal "));
     SerialM.print(posLive[0]);
     SerialM.print(F(", vertical "));
     SerialM.println(posLive[3]);
@@ -4127,6 +3573,305 @@ void edgesFlushNow() // (after v123j) before a restart: the borders and the posi
     posFlush();
 }
 
+// (after v155f) THE TOTAL DUMP: one text file, downloaded from the web, with what the user tunes by hand mode by mode, so it can be
+// passed on in one go. It carries: the list of files in the flash with their sizes, the RAM of every mode of every console
+// (/memv<console>.bin), the borders (/edges.bin) and the picture position (/pos.bin) of every mode. It does NOT carry the current
+// state (the web's own dump), the general switches, the ODV-II switches, the sync, the presets or the colour and filter profiles
+// (those have their own export). The text is made a line at a time while the web downloads it in chunks, so nothing of it is held
+// in memory (the free heap is about 16 KB).
+static const char *memSlotText(uint8_t slot, char *out, size_t n)
+{
+    const bool pal = slot >= 8;
+    const uint8_t r = slot & 7;
+    const bool p1080 = r >= 4;
+    const uint8_t v = r & 3;
+    const char *mode = "?";
+    if (!p1080)
+        mode = v == 0 ? "x3 4:3" : (v == 1 ? "x5" : (v == 2 ? "x4" : "x3 16:9"));
+    else
+        mode = v == 1 ? "x5" : (v == 2 ? "x4" : "?");
+    snprintf(out, n, "%s %s %s", pal ? "preset PAL" : "preset NTSC", p1080 ? "1080p" : "720p", mode);
+    return out;
+}
+
+static const char *memKeyText(uint16_t key, uint8_t console, char *out, size_t n)
+{
+    char slotTxt[28];
+    const uint8_t slot = (uint8_t)(key / 32);
+    const uint8_t r = (uint8_t)(key % 32);
+    const uint8_t shape = r & 15;
+    const bool t43 = r >= 16;
+    if (shape == 15) {
+        snprintf(out, n, "slot %u (%s) 4:3=%u DOLOR", (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)), (unsigned)t43);
+    } else {
+        uint8_t w = shape % 5;
+        uint8_t sig = shape / 5;
+        if (shape == 5 && console == 3) { // the PC Engine's second stop of the CRT cycle
+            w = 5;
+            sig = 0;
+        }
+        snprintf(out, n, "slot %u (%s) 4:3=%u width=%u signal=%u", (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)),
+                 (unsigned)t43, (unsigned)w, (unsigned)sig);
+    }
+    return out;
+}
+
+// the key of a border / position record, taken apart (the reverse of edgeKeyNow)
+static const char *edgeKeyText(int16_t key, char *out, size_t n)
+{
+    char slotTxt[28];
+    uint16_t k = (uint16_t)key;
+    uint8_t prof = 0, lines = 0, step = 0, slot = 0, extra = 0;
+    const char *block;
+    if (k < 768) {
+        block = "first four consoles";
+        prof = k % 4;
+        uint16_t t = k / 4;
+        lines = t % 3;
+        t /= 3;
+        step = t % 4;
+        slot = (uint8_t)(t / 4);
+    } else if (k < 3456) {
+        block = "other consoles";
+        uint16_t j = k - 768;
+        prof = (uint8_t)(CONSOLE_PROFILE_FIRST_EMPTY + j % 14);
+        uint16_t t = j / 14;
+        lines = t % 3;
+        t /= 3;
+        step = t % 4;
+        slot = (uint8_t)(t / 4);
+    } else if (k >= 4000 && k < 4192) {
+        block = "Otras";
+        uint16_t j = k - 4000;
+        prof = CONSOLE_PROFILE_OTHERS;
+        lines = j % 3;
+        uint16_t t = j / 3;
+        step = t % 4;
+        slot = (uint8_t)(t / 4);
+    } else if (k >= 4300 && k < 6200) {
+        block = "4:3";
+        uint16_t j = k - 4300;
+        prof = j % CONSOLE_PROFILE_COUNT;
+        uint16_t t = j / CONSOLE_PROFILE_COUNT;
+        lines = t % 3;
+        t /= 3;
+        extra = t % 2; // 1 = 256 px
+        slot = (uint8_t)(t / 2);
+    } else if (k >= 6200 && k < 6700) {
+        block = "PC Engine 352 px";
+        uint16_t j = k - 6200;
+        prof = j % CONSOLE_PROFILE_COUNT;
+        uint16_t t = j / CONSOLE_PROFILE_COUNT;
+        lines = t % 3;
+        slot = (uint8_t)(t / 3);
+    } else if (k >= 6700 && k < 8600) {
+        block = "4:3 whole pixel";
+        uint16_t j = k - 6700;
+        prof = j % CONSOLE_PROFILE_COUNT;
+        uint16_t t = j / CONSOLE_PROFILE_COUNT;
+        lines = t % 3;
+        t /= 3;
+        extra = t % 2; // 1 = 352 px
+        slot = (uint8_t)(t / 2);
+    } else if (k >= 8600 && k < 9100) {
+        block = "PC Engine second CRT stop";
+        uint16_t j = k - 8600;
+        prof = j % CONSOLE_PROFILE_COUNT;
+        uint16_t t = j / CONSOLE_PROFILE_COUNT;
+        lines = t % 3;
+        slot = (uint8_t)(t / 3);
+    } else {
+        snprintf(out, n, "unknown block");
+        return out;
+    }
+    snprintf(out, n, "%s: console %u (%s) slot %u (%s) step %u lines %u extra %u", block, (unsigned)prof,
+             prof < CONSOLE_PROFILE_COUNT ? consoleProfileName(prof) : "?", (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)),
+             (unsigned)step, (unsigned)lines, (unsigned)extra);
+    return out;
+}
+
+static struct {
+    uint8_t stage;   // 0 header, 1 files, 2 RAM, 3 borders, 4 position, 5 end, 6 finished
+    uint8_t sub;     // line counter of the header
+    uint8_t console; // RAM: the console whose file is being read
+    uint16_t rec;    // record being read in the file open
+    bool fileOpen;
+    File f;
+#ifdef ESP8266
+    Dir dir;
+#endif
+    char line[240];
+    uint16_t len, pos;
+} td;
+
+static void totalDumpLine(const char *s)
+{
+    snprintf(td.line, sizeof(td.line), "%s\n", s);
+    td.len = (uint16_t)strlen(td.line);
+    td.pos = 0;
+}
+
+void totalDumpBegin()
+{
+    if (td.fileOpen)
+        td.f.close();
+    td.stage = 0;
+    td.sub = 0;
+    td.console = 0;
+    td.rec = 0;
+    td.fileOpen = false;
+    td.len = td.pos = 0;
+}
+
+// makes the next line in td.line; false when the dump is over
+static bool totalDumpNextLine()
+{
+    char tmp[200];
+    for (;;) {
+        switch (td.stage) {
+        case 0: {
+            switch (td.sub++) {
+            case 0: totalDumpLine("3x4x TOTAL DUMP (firmware " X3X4X_VERSION ")"); return true;
+            case 1: totalDumpLine("Contents: the files with their sizes, the RAM of every mode, the borders and the picture position of every mode."); return true;
+            case 2: totalDumpLine("RAM line: console = the profile number; key = slot * 32 + (4:3 ? 16 : 0) + shape; slot = (PAL ? 8 : 0) + (1080p ? 4 : 0) + variant"); return true;
+            case 3: totalDumpLine("  width: 0 = 256 px, 1 = CRT / 320 px, 2 = wide / fill, 3 = 320 px whole, 4 = 352 px whole, 5 = PC Engine second CRT stop; signal: 0 = 240p / 288p, 1 = 480i / 576i, 2 = VGA"); return true;
+            case 4: totalDumpLine("  clock = SDRAM clock code (0 = not set, 8 = 108 MHz, 1 = 81, 2 = feedback clock, 3 = 162, 4 = 144, 5 = 185, 6 = 216, 7 = 129 MHz), phase = 0..15"); return true;
+            case 5: totalDumpLine("BORDERS line: key of the mode, the change made to the display window: left, right, top, bottom (steps)"); return true;
+            case 6: totalDumpLine("POSITION line: key of the mode, the change made to the picture position: hbin, hrst, hbst2, vb (steps)"); return true;
+            default:
+                td.stage = 1;
+#ifdef ESP8266
+                td.dir = LittleFS.openDir("/");
+#endif
+                totalDumpLine("== FILES (name, bytes) ==");
+                return true;
+            }
+        }
+        case 1:
+#ifdef ESP8266
+            if (td.dir.next()) {
+                const String name = td.dir.fileName();
+                snprintf(tmp, sizeof(tmp), "FILE %s%s %u", name.startsWith("/") ? "" : "/", name.c_str(), (unsigned)td.dir.fileSize());
+                totalDumpLine(tmp);
+                return true;
+            }
+#endif
+            td.stage = 2;
+            td.console = 0;
+            td.fileOpen = false;
+            totalDumpLine("== RAM OF EVERY MODE (written records only) ==");
+            return true;
+        case 2: {
+            if (!td.fileOpen) {
+                if (td.console >= 32) {
+                    td.stage = 3;
+                    td.rec = 0;
+                    totalDumpLine("== BORDERS OF EVERY MODE (records with a change only) ==");
+                    return true;
+                }
+                char path[20];
+                memStorePath(path, td.console);
+                td.f = LittleFS.open(path, "r");
+                if (!td.f) {
+                    td.console++;
+                    continue;
+                }
+                td.fileOpen = true;
+                td.rec = 0;
+            }
+            uint8_t r[2];
+            if (td.f.read(r, 2) != 2) {
+                td.f.close();
+                td.fileOpen = false;
+                td.console++;
+                continue;
+            }
+            const uint16_t key = td.rec++;
+            if (r[0] != 1)
+                continue;
+            char what[110];
+            const uint8_t clk = (r[1] >> 4) & 0x0f;
+            const uint16_t mhz = memClockMhzFor(clk & 7);
+            char clkTxt[16];
+            if (clk == 0)
+                snprintf(clkTxt, sizeof(clkTxt), "not set");
+            else if (mhz == 0)
+                snprintf(clkTxt, sizeof(clkTxt), "feedback");
+            else
+                snprintf(clkTxt, sizeof(clkTxt), "%u MHz", (unsigned)mhz);
+            snprintf(tmp, sizeof(tmp), "RAM console=%u (%s) key=%u %s clock=%u (%s) phase=%u", (unsigned)td.console,
+                     td.console < CONSOLE_PROFILE_COUNT ? consoleProfileName(td.console) : "?", (unsigned)key,
+                     memKeyText(key, td.console, what, sizeof(what)), (unsigned)clk, clkTxt, (unsigned)(r[1] & 0x0f));
+            totalDumpLine(tmp);
+            return true;
+        }
+        case 3:
+        case 4: {
+            if (!td.fileOpen) {
+                td.f = LittleFS.open(td.stage == 3 ? EDGE_FILE : POS_FILE, "r");
+                if (!td.f) {
+                    td.stage = (td.stage == 3) ? 4 : 5;
+                    if (td.stage == 4) {
+                        td.rec = 0;
+                        totalDumpLine("== PICTURE POSITION OF EVERY MODE (records with a change only) ==");
+                        return true;
+                    }
+                    continue;
+                }
+                td.fileOpen = true;
+                td.rec = 0;
+            }
+            int16_t d[4];
+            if (td.f.read((uint8_t *)d, 8) != 8) {
+                td.f.close();
+                td.fileOpen = false;
+                if (td.stage == 3) {
+                    td.stage = 4;
+                    td.rec = 0;
+                    totalDumpLine("== PICTURE POSITION OF EVERY MODE (records with a change only) ==");
+                    return true;
+                }
+                td.stage = 5;
+                continue;
+            }
+            const uint16_t key = td.rec++;
+            if (d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0)
+                continue;
+            char what[150];
+            snprintf(tmp, sizeof(tmp), "%s key=%u %s | %d %d %d %d", td.stage == 3 ? "BORDERS" : "POSITION", (unsigned)key,
+                     edgeKeyText((int16_t)key, what, sizeof(what)), (int)d[0], (int)d[1], (int)d[2], (int)d[3]);
+            totalDumpLine(tmp);
+            return true;
+        }
+        case 5:
+            td.stage = 6;
+            totalDumpLine("END");
+            return true;
+        default:
+            return false;
+        }
+    }
+}
+
+size_t totalDumpFill(uint8_t *buf, size_t maxLen)
+{
+    size_t n = 0;
+    while (n < maxLen) {
+        if (td.pos >= td.len) {
+            td.pos = td.len = 0;
+            if (!totalDumpNextLine())
+                break;
+        }
+        size_t c = (size_t)(td.len - td.pos);
+        if (c > maxLen - n)
+            c = maxLen - n;
+        memcpy(buf + n, td.line + td.pos, c);
+        td.pos += (uint16_t)c;
+        n += c;
+    }
+    return n;
+}
+
 void edgesTick()
 {
     if (edgeSaveAt != 0 && (long)(millis() - edgeSaveAt) >= 0)
@@ -4151,7 +3896,7 @@ void edgesResetMode()
     const int16_t zero[4] = {0, 0, 0, 0};
     edgeWrite(k, zero);
     edgeKey = -1;
-    SerialM.println(F("[3x4x-v147c] borders of this mode: back to the mode's own"));
+    SerialM.println(F("[3x4x-v155l] borders of this mode: back to the mode's own"));
 }
 
 // (after v107r) THREE UNDO BUTTONS, 2026-11-13: "deshacer" can't send everything back, only what it
@@ -4234,7 +3979,7 @@ static void placeSnapTake()
 static bool placeSnapUsable()
 {
     if (!placeSnap.valid || rto->outModeHdBypass || (!rto->isCustomPreset && !rto->integer720Active && !rto->integer1080Active)) {
-        SerialM.println(F("[3x4x-v147c] undo: only in the whole-pixel modes or a personal profile"));
+        SerialM.println(F("[3x4x-v155l] undo: only in the whole-pixel modes or a personal profile"));
         return false;
     }
     return true;
@@ -4292,7 +4037,7 @@ void undoMove()
         if (k >= 0)
             edgeWrite(k, posLive, POS_FILE);
     }
-    SerialM.println(F("[3x4x-v147c] undo move: the picture is back where the firmware placed it"));
+    SerialM.println(F("[3x4x-v155l] undo move: the picture is back where the firmware placed it"));
 }
 
 void undoScale()
@@ -4310,7 +4055,7 @@ void undoScale()
     // clean, the guard pulled it to 2256). With no border the window is the firmware's: its own HB_ST goes back.
     if (!edgeLive[0] && !edgeLive[1] && !edgeLive[2] && !edgeLive[3])
         GBS::VDS_HB_ST::write(placeSnap.hbSt);
-    SerialM.println(F("[3x4x-v147c] undo scale: the firmware's scale, the border kept"));
+    SerialM.println(F("[3x4x-v155l] undo scale: the firmware's scale, the border kept"));
 }
 
 void undoEdge()
@@ -4328,7 +4073,7 @@ void undoEdge()
     const uint16_t hbStBefore = GBS::VDS_HB_ST::read();
     writeWindowWithEdge(zero);
     GBS::VDS_HB_ST::write(scaleAsFirmware ? placeSnap.hbSt : hbStBefore);
-    SerialM.println(F("[3x4x-v147c] undo border: the firmware's border for this mode"));
+    SerialM.println(F("[3x4x-v155l] undo border: the firmware's border for this mode"));
 }
 
 // written last, after the placement and the Líneas row, so the user's change sits on top of the window the mode chose
@@ -4385,6 +4130,20 @@ static void palForceShift()
 // (after v145b) the Saturn's width button (3 = 320 px, 4 = 352 px): kept here so that a mode change, a preset reload or a
 // detection refresh (its menus in high resolution and back) cannot drop it back to 320. It has no 256 px games.
 uint8_t saturnWidth = 3;
+
+bool widthButtonsAvailable()
+{
+    if (settingsProfile() == CONSOLE_PROFILE_SATURN)
+        return rto->integer720Active || rto->integer1080Active;
+    if (!integerIsPceProfile())
+        return false;
+    // 1080p: x4 in both aspects and x5 in 16:9 only (the x5 4:3 is left out on purpose: it could not be placed without faults)
+    if (rto->integer1080Active)
+        return (rto->presetID == 0x05 || rto->presetID == 0x15) &&
+               (uopt->integer1080 == 3 || (uopt->integer1080 == 4 && !uopt->integer1080Tv43));
+    // 720p: x3 in both aspects and x4
+    return rto->integer720Active && (uopt->integer720 == 1 || uopt->integer720 == 4 || uopt->integer720 == 3);
+}
 static void saturnWidthKeep()
 {
     if (settingsProfile() == CONSOLE_PROFILE_SATURN)
@@ -4393,6 +4152,8 @@ static void saturnWidthKeep()
 
 void integer1080Apply(uint16_t nativeWidth)
 {
+    if (!consoleHasOwnModes())
+        return; // (after v148zs) a console with no measurements: the factory preset places the picture
     saturnWidthKeep();
     // (after v107z) the Dreamcast: every state of it was measured from the 320 px placement, and in PAL from the second
     // size step (its memory slot); neither the 256 px button nor the size steps exist for it
@@ -4421,26 +4182,35 @@ void integer1080Apply(uint16_t nativeWidth)
     // (after v108h) «4:3» was measured from the 320 px placement for both widths (the 256 px one at its own scale and
     // window on top), so that is the path it is placed from
     integer1080ApplyInner(tv43Active() ? 320 : nativeWidth);
-    mdPal1080Measured(); // v107q
-    md43Measured(nativeWidth); // (after v108h)
+    // (after v153n) a mode placed by its row is complete: the placements of one console laid over the others' (the ones measured
+    // for the Mega Drive in PAL, the «4:3» of the Mega Drive / SNES / PC Engine, the Dreamcast) must not touch it
+    const bool placedByRow = (rto->videoStandardInput <= 2) && (modeTableFind() != nullptr);
+    if (!placedByRow) {
+        mdPal1080Measured(); // v107q
+        md43Measured(nativeWidth); // (after v108h)
+    }
     applyLinesOverride();
-    dc1080Measured(); // (after v107z) last of the placements, before the user's edges
+    if (!placedByRow)
+        dc1080Measured(); // (after v107z) last of the placements, before the user's edges
     palForceShift(); // (after v127i)
     applyUserEdges(); // (after v107q)
+    setAndLatchPhaseADC(); // (after v148n) last: the console's ADC phase (Saturn 24) or the one set by hand, whatever the load left in the chip
 }
 
 void integer720Apply(uint16_t nativeWidth)
 {
+    if (!consoleHasOwnModes())
+        return; // (after v148zs) a console with no measurements: the factory preset places the picture
     saturnWidthKeep();
     if (settingsProfile() == CONSOLE_PROFILE_DREAMCAST) {
         interlaceFresh();
         if ((dcSignal() == 2 || dcSignal() == 4) && rto->presetID == 0x13)
             uopt->sizeStep = 1; // the 288p and 576i states were measured on the second step (its memory slot)
     }
-    // (after v111g) 2026-11-18: the PC Engine has no «llenar» in 720p x3 16:9 (its 4:3 shape gives the
+    // (after v151) the CRT button now exists in the PC Engine's 720p x3 16:9 too: it shows what the 4:3 one shows, with the
+    // same shape, on a 16:9 canvas. Until now a fill state here was forced back to the 320 px button
+    // (after v111g) 2026-11-18, undone: the PC Engine has no «llenar» in 720p x3 16:9 (its 4:3 shape gives the
     // stretched picture), as the Mega Drive in 1080p x4. A fill state left over from before falls back to 320 px.
-    if (pceProfile() && uopt->integer720 == 4 && uopt->integer720Fill)
-        uopt->integer720Fill = 0;
     // (after v127r) 2026-11-25 (SNES 60 Hz, 720p x4): the mode came up labelled «320 px» (CRT) but with the 256 px
     // placement (HScale 601, IF VB 73/75), so the 256 button «did nothing» (it was already there) and the 320 one changed the
     // picture. The label reads rto->integer1080Centered; make it say what is being placed (1 = 320 px, 2 = 256 px; the PC
@@ -4459,4 +4229,5 @@ void integer720Apply(uint16_t nativeWidth)
         GBS::VDS_DIS_VB_SP::write(28);
     }
     applyUserEdges(); // (after v107q)
+    setAndLatchPhaseADC(); // (after v148n) last: the console's ADC phase (Saturn 24) or the one set by hand
 }

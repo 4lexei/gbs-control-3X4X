@@ -99,6 +99,10 @@ private:
     static uint8_t delayLock;
     static int16_t syncLastCorrection;
 
+    /// (after v154i) the last phase (output vsync after input vsync) and input period the lock measured, in microseconds, for the dump
+    static int32_t lastMeasuredPhase;
+    static int32_t lastMeasuredPeriod;
+
     /// Set to -1 if uninitialized.
     /// Reset with syncLastCorrection.
     static float maybeFreqExt_per_videoFps;
@@ -349,6 +353,16 @@ public:
         return syncLastCorrection;
     }
 
+    static int32_t getLastMeasuredPhase()
+    {
+        return lastMeasuredPhase;
+    }
+
+    static int32_t getLastMeasuredPeriod()
+    {
+        return lastMeasuredPeriod;
+    }
+
     static void cleanup()
     {
         fsDebugPrintf("FrameSyncManager::cleanup(), resetting video frequency\n");
@@ -436,6 +450,8 @@ public:
         if (!vsyncPeriodAndPhase(&period, NULL, &phase))
             return false;
 
+        lastMeasuredPhase = phase;
+        lastMeasuredPeriod = period;
         target = ((int32_t)g_ftlTargetPhase * period) / 360;
 
         if (phase > target)
@@ -579,6 +595,10 @@ public:
             bool ret = vsyncPeriodAndPhase(&periodInput, nullptr, &phase);
             // TODO make vsyncPeriodAndPhase() restore TEST_BUS_SEL, not the caller?
             GBS::TEST_BUS_SEL::write(0x0);
+            if (ret) {
+                lastMeasuredPhase = phase;
+                lastMeasuredPeriod = periodInput;
+            }
             if (!ret) {
                 rto->statRetries++;
                 SM_PRINTF("runFrequency(): vsyncPeriodAndPhase failed, retrying...\n");
@@ -719,6 +739,10 @@ public:
 
 template <class GBS, class Attrs>
 int16_t FrameSyncManager<GBS, Attrs>::syncLastCorrection;
+template <class GBS, class Attrs>
+int32_t FrameSyncManager<GBS, Attrs>::lastMeasuredPhase;
+template <class GBS, class Attrs>
+int32_t FrameSyncManager<GBS, Attrs>::lastMeasuredPeriod;
 
 template <class GBS, class Attrs>
 float FrameSyncManager<GBS, Attrs>::maybeFreqExt_per_videoFps;

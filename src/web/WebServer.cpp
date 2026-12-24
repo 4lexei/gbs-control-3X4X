@@ -1,4 +1,5 @@
 #include "WebServer.h"
+#include "../clock/Si5351Manager.h" // (after v148zo) statusBarText() for /status
 #include "../clock/ClockTools.h" // (after v111b)
 #include "../core/Globals.h"
 #include "../web/SerialMirror.h"
@@ -155,7 +156,7 @@ void startWebserver()
             // without disturbing the letters already in use (the character is only a dispatch key inside the main loop).
             // v107j: 45 is now taken (console profile PC Engine). v107m: 46 / 47 are the wide / fill size steps. v107n: 48..50 the Líneas row, 51 / 52 the vertical memory window. v107o: 53 = 720p x3 in its last shape, 54 = ver huella. (after v107r) 55..57 the three undo buttons (move, edge, scale). (after v107v) 58 / 59 colour export / import; 60..73 the console profiles without measurements; (after v107z) 74 the Dreamcast's 4:3 / 16:9 in 1080p, and 74 is the last: 75 would land on 'a' (code 0). (A code 75 or above would need its own character: 'a'..'z' are codes 0..25.) A new code needs this limit raised AND a mapping in
             // the main loop that does not land on a character another command already uses.
-            if (n.length() >= 1 && n.length() <= 2 && code >= 0 && code <= 97 && // (after v127i) 97 force NTSC presets; (after v127c) 93 register test previous, 94..96 its groups; (after v126) 91 ignore false pulses; (after v126b) 92 test recipe; (after v124d) 88 / 89 the PC Engine's 320 / 352 px; (after v125) 90 the ODV 60 Hz recipe
+            if (n.length() >= 1 && n.length() <= 3 && code >= 0 && code <= 160 && // (after v155h) 160 = colour and filters of every console (export all). (after v153r) 158 / 159 the sync phase of Developer: the limit was left at 157 and the server dropped them. Raise it with every new code. (after v148zq) 127..133 the peaking by bands of Developer (band, gain -/+, core -/+, limit -/+); (after v148u) 117 ODV-II with this console; (after v148n) 125 / 126 scaler interpolation bypass; (after v148l) 117..124 free (the black tint block was removed: Imagen already has those controls); (after v148j) 106..112 scanlines advanced; // (after v148h) 100..105 the deinterlacer's other parameters; // (after v148f) 98 / 99 the deinterlacer's vertical filter - / +; (after v127i) 97 force NTSC presets; (after v127c) 93 register test previous, 94..96 its groups; (after v126) 91 ignore false pulses; (after v126b) 92 test recipe; (after v124d) 88 / 89 the PC Engine's 320 / 352 px; (after v125) 90 the ODV 60 Hz recipe
                 // (after v120c) 85 / 86 the console's gain, 87 factory memory
                 // (after v111c) 82..84 memory reset, FTL phase -/+
                 // (after v111) 77..80 the register tests of Developer; (after v111b) 81 exact output rate
@@ -446,7 +447,59 @@ void startWebserver()
                         "Do not switch it off while uploading.</p>"
                         "<form method='POST' action='/update' enctype='multipart/form-data'>"
                         "<input type='file' name='firmware' accept='.bin' required><br><br>"
-                        "<input type='submit' value='Upload and update'></form></body></html>"));
+                        "<input type='submit' value='Upload and update'></form>"
+                        "<hr style='margin:2em 0'>"
+                        "<h3>Restart</h3>"
+                        "<p>Restarts the GBS and nothing else: no data is erased and no firmware is changed.</p>"
+                        "<form method='POST' action='/restart'><input type='submit' value='Restart'></form>"
+                        "<hr style='margin:2em 0'>"
+                        "<h3>Erase saved data</h3>"
+                        "<p>Erases the settings, the saved presets and the saved Wi-Fi network, then restarts the GBS. "
+                        "The firmware itself is kept, so this page keeps working: the GBS comes back with its own network "
+                        "<b>gbscontrol</b> and you can upload a firmware from here.</p>"
+                        "<form method='POST' action='/erase-flash' onsubmit=\"return confirm('Erase all saved data and restart?')\">"
+                        "<input type='submit' value='Erase saved data and restart'></form></body></html>"));
+    });
+
+    // (after v154b) Restart only: nothing is erased or written. Refused while a firmware upload is in progress.
+    server.on("/restart", HTTP_POST, [](AsyncWebServerRequest *request) {
+        if (webUpdateBusy()) {
+            request->send(409, "text/plain", "A firmware upload is in progress");
+            return;
+        }
+        AsyncWebServerResponse *response = request->beginResponse(
+            200, "text/html",
+            F("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+              "<body style='font-family:sans-serif;margin:2em'><h2>Restarting</h2><p>The GBS is restarting. "
+              "Wait a few seconds and <a href='/'>reload the page</a>.</p></body>"));
+        response->addHeader("Connection", "close");
+        request->onDisconnect([]() {
+            delay(100);
+            ESP.restart();
+        });
+        request->send(response);
+    });
+
+    // (after v148zd) Erase the saved data (settings, presets, Wi-Fi network) without touching the firmware or the radio
+    // calibration, so /update still works afterwards. Refused while a firmware upload is in progress.
+    server.on("/erase-flash", HTTP_POST, [](AsyncWebServerRequest *request) {
+        if (webUpdateBusy()) {
+            request->send(409, "text/plain", "A firmware upload is in progress");
+            return;
+        }
+        AsyncWebServerResponse *response = request->beginResponse(
+            200, "text/html",
+            F("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
+              "<body style='font-family:sans-serif;margin:2em'><h2>Erasing</h2><p>The GBS is restarting with its own network "
+              "<b>gbscontrol</b>. Connect to it and open <b>192.168.4.1/update</b>.</p></body>"));
+        response->addHeader("Connection", "close");
+        request->onDisconnect([]() {
+            delay(100);
+            LittleFS.format();
+            ESP.eraseConfig();
+            ESP.restart();
+        });
+        request->send(response);
     });
 
     // (after v143b) the reason of the last failed upload, read by the web after a failure or a lost connection
@@ -589,6 +642,24 @@ void startWebserver()
         }
     });
 
+    // (after v155f) the total dump: the RAM, borders and position of every mode, one text file made a line at a time
+    server.on("/dump/total", HTTP_GET, [](AsyncWebServerRequest *request) {
+        prefsFlush(); // what is waiting goes to the flash first
+        edgesFlushNow();
+        if (ESP.getFreeHeap() <= 10000) {
+            request->send(200, "application/json", "false");
+            return;
+        }
+        totalDumpBegin();
+        AsyncWebServerResponse *response = request->beginChunkedResponse(
+            "text/plain", [](uint8_t *buffer, size_t maxLen, size_t index) -> size_t {
+                (void)index;
+                return totalDumpFill(buffer, maxLen);
+            });
+        response->addHeader("Content-Disposition", "attachment; filename=\"volcado-total-3x4x.txt\"");
+        request->send(response);
+    });
+
     server.on("/filesystem/dir", HTTP_GET, [](AsyncWebServerRequest *request) {
         if (ESP.getFreeHeap() > 10000) {
 #ifdef ESP8266
@@ -639,6 +710,12 @@ void startWebserver()
     server.on("/wifi/status", HTTP_GET, [](AsyncWebServerRequest *request) {
         WiFiMode_t wifiMode = WiFi.getMode();
         request->send(200, "application/json", wifiMode == WIFI_AP ? "{\"mode\":\"ap\"}" : "{\"mode\":\"sta\",\"ssid\":\"" + WiFi.SSID() + "\"}");
+    });
+
+    // (after v148zo) the status bar over HTTP: the page asks here when the web socket is down, and keeps working. The HTTP
+    // server is asynchronous, so it answers even while the loop is busy loading a mode, which is what the socket cannot do
+    server.on("/status", HTTP_GET, [](AsyncWebServerRequest *request) {
+        request->send(200, "text/plain", statusBarText());
     });
 
     server.on("/gbs/restore-filters", HTTP_GET, [](AsyncWebServerRequest *request) {
@@ -717,7 +794,9 @@ void startWebserver()
     webSocket.begin(); // Websocket for interaction
     // Enable heartbeat: ping every 2000ms, pong timeout 3000ms, disconnect after 2 missed pongs
     // This keeps the connection alive during idle periods (client has 2.7s timeout)
-    webSocket.enableHeartbeat(2000, 3000, 2);
+    // (after v148zo) 2000 / 3000 / 2 was too tight: a load of a mode or a long measurement holds the loop longer than that, the
+    // heartbeat is missed and the page says there is no connection while the board is working and still answering commands
+    webSocket.enableHeartbeat(5000, 9000, 3);
     yield();
 
 #ifdef HAVE_PINGER_LIBRARY

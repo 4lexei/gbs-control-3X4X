@@ -73,29 +73,16 @@ static ColorPreset slots[COLOR_PRESET_SLOTS];
 #define COLOR_PRESET_FIELDS_V4 24 // v74: the old record (/colorv4.txt)
 #define COLOR_PRESET_FIELDS ((uint8_t)sizeof(ColorPreset)) // v107p: 34 bytes, written as hex pairs in /colorv5.txt
 
-// v62: which slot the active console profile uses. 1 = Mega Drive, 2 = SNES / NES, 3 = PC Engine; slot 0 is the one
-// for "no console known".
-// v107p: through settingsProfile(), which really returns 0 for a console the detection does not know, so a PlayStation
-// or anything else no longer writes over the Mega Drive's picture. Whatever the user does with it may be overwritten by
-// the next unknown console; what is to be kept goes into a saved profile.
+// Which slot the active console uses and what it is called: consoleSlot() and consoleSlotName() (Integer1080.cpp), the same
+// answer for every memory of the firmware. Slot 0 is the one for "no console known".
 static uint8_t activeSlot()
 {
-    const uint8_t prof = settingsProfile();
-    return (prof < COLOR_PRESET_SLOTS) ? prof : 0;
+    return consoleSlot();
 }
 
 static String slotName(uint8_t slot)
 {
-    switch (slot) {
-        case 1: return F("Mega Drive");
-        case 2: return F("SNES");
-        case 3: return F("PC Engine");
-        default:
-            // (after v107v) the profiles without measurements by their own name
-            if (slot >= CONSOLE_PROFILE_FIRST_EMPTY && slot < CONSOLE_PROFILE_COUNT)
-                return String(consoleProfileName(slot));
-            return F("unknown console");
-    }
+    return String(consoleSlotName(slot));
 }
 
 static void saveToFile()
@@ -214,7 +201,7 @@ void colorPresetSaveCurrent()
     const uint8_t s = activeSlot();
     captureCurrent(slots[s]);
     saveToFile();
-    SerialM.print(F("[3x4x-v147c] colour preset saved for "));
+    SerialM.print(F("[3x4x-v155l] colour preset saved for "));
     SerialM.println(slotName(s));
 }
 
@@ -240,7 +227,7 @@ static void applyFilters(const ColorPreset &p)
     }
     if (rto->scanlinesEnabled) {
         GBS::MADPT_Y_MI_OFFSET::write(uopt->scanlineStrength);
-        GBS::MADPT_UV_MI_OFFSET::write(uopt->scanlineStrength);
+        GBS::MADPT_UV_MI_OFFSET::write(scanUvOffsetNow());
     }
     if (uopt->deintMode != p.deint)
         handleType2Command(p.deint ? 'q' : 'r'); // the deinterlacer has its own switching sequence
@@ -301,7 +288,7 @@ void colorPresetApply()
     }
     if (p.fValid) // v107p
         applyFilters(p);
-    SerialM.print(F("[3x4x-v147c] colour preset applied for "));
+    SerialM.print(F("[3x4x-v155l] colour preset applied for "));
     SerialM.print(slotName(s));
     SerialM.print(F(" (white balance "));
     SerialM.print((int8_t)p.dR);
@@ -337,7 +324,7 @@ void colorPresetClear()
     resetHue(); // v74
     resetSaturationToPreset(); // (after v130b) and the U / V gains the preset loaded, not the ones of the saved profile
     resetImageFine();
-    SerialM.print(F("[3x4x-v147c] colour and filters back to the firmware's values for "));
+    SerialM.print(F("[3x4x-v155l] colour and filters back to the firmware's values for "));
     SerialM.print(slotName(s));
     SerialM.println(F(" (the saved profile is kept: load brings it back)"));
 }
@@ -352,7 +339,7 @@ void colorPresetExportActive()
     const uint8_t s = activeSlot();
     File f = LittleFS.open("/colorexp.txt", "w");
     if (!f) {
-        SerialM.println(F("[3x4x-v147c] colour export: could not open the file"));
+        SerialM.println(F("[3x4x-v155l] colour export: could not open the file"));
         return;
     }
     f.print(s);
@@ -367,46 +354,95 @@ void colorPresetExportActive()
     }
     f.write('\n');
     f.close();
-    SerialM.print(F("[3x4x-v147c] colour export ready for "));
+    SerialM.print(F("[3x4x-v155l] colour export ready for "));
     SerialM.println(slotName(s));
+}
+
+// (after v155h) EXPORT EVERY CONSOLE AT ONCE: /colorexpall.txt, two lines per console that has something saved (the slot, then the
+// record as hex), the same form as /colorexp.txt repeated. The web splits it into one file per console and packs them in a zip.
+void colorPresetExportAll()
+{
+    File f = LittleFS.open("/colorexpall.txt", "w");
+    if (!f) {
+        SerialM.println(F("[3x4x-v155l] colour export (all): could not open the file"));
+        return;
+    }
+    const char *hex = "0123456789ABCDEF";
+    uint8_t n = 0;
+    for (uint8_t s = 0; s < COLOR_PRESET_SLOTS; s++) {
+        if (!slots[s].valid)
+            continue;
+        f.print(s);
+        f.write('\n');
+        const uint8_t *raw = (const uint8_t *)&slots[s];
+        for (uint8_t i = 0; i < COLOR_PRESET_FIELDS; i++) {
+            f.write(hex[(raw[i] >> 4) & 0x0f]);
+            f.write(hex[raw[i] & 0x0f]);
+        }
+        f.write('\n');
+        n++;
+    }
+    f.close();
+    SerialM.print(F("[3x4x-v155l] colour export (all) ready: "));
+    SerialM.print(n);
+    SerialM.println(F(" consoles"));
 }
 
 void colorPresetImportFile()
 {
     File f = LittleFS.open("/colorimp.txt", "r");
     if (!f) {
-        SerialM.println(F("[3x4x-v147c] colour import: no file"));
+        SerialM.println(F("[3x4x-v155l] colour import: no file"));
         return;
     }
-    String first = f.readStringUntil('\n');
-    String data = f.readStringUntil('\n');
+    // (after v155h) one or more records, two lines each (the slot, then the record as hex): a single console or all of them.
+    // Each record goes into THE CONSOLE NAMED IN IT; one that is not valid is skipped and the rest still go in. Saved once at the end.
+    uint8_t done = 0, skipped = 0;
+    bool activeTouched = false;
+    while (f.available()) {
+        String first = f.readStringUntil('\n');
+        String data = f.readStringUntil('\n');
+        first.trim();
+        data.trim();
+        if (first.length() == 0 && data.length() == 0)
+            continue;
+        const int s = first.toInt();
+        if (first.length() < 1 || first.length() > 2 || s < 0 || s >= COLOR_PRESET_SLOTS || data.length() != (unsigned)(COLOR_PRESET_FIELDS * 2)) {
+            skipped++;
+            continue;
+        }
+        uint8_t raw[sizeof(ColorPreset)];
+        for (uint8_t i = 0; i < COLOR_PRESET_FIELDS; i++)
+            raw[i] = (uint8_t)((nibble(data[2 * i]) << 4) | nibble(data[2 * i + 1]));
+        if (raw[0] == 0) { // the "valid" byte: an export of a console with nothing saved
+            skipped++;
+            continue;
+        }
+        memcpy(&slots[s], raw, sizeof(raw));
+        done++;
+        if ((uint8_t)s == activeSlot())
+            activeTouched = true;
+        SerialM.print(F("[3x4x-v155l] colour import for "));
+        SerialM.println(slotName((uint8_t)s));
+    }
     f.close();
     LittleFS.remove("/colorimp.txt");
-    first.trim();
-    data.trim();
-    const int s = first.toInt();
-    if (first.length() < 1 || first.length() > 2 || s < 0 || s >= COLOR_PRESET_SLOTS || data.length() != (unsigned)(COLOR_PRESET_FIELDS * 2)) {
-        SerialM.println(F("[3x4x-v147c] colour import: the file is not valid"));
+    if (done == 0) {
+        SerialM.println(F("[3x4x-v155l] colour import: the file is not valid or holds no settings"));
         return;
     }
-    uint8_t raw[sizeof(ColorPreset)];
-    for (uint8_t i = 0; i < COLOR_PRESET_FIELDS; i++)
-        raw[i] = (uint8_t)((nibble(data[2 * i]) << 4) | nibble(data[2 * i + 1]));
-    if (raw[0] == 0) { // the "valid" byte: an export of a console with nothing saved
-        SerialM.println(F("[3x4x-v147c] colour import: the file holds no settings"));
-        return;
-    }
-    memcpy(&slots[s], raw, sizeof(raw));
     saveToFile();
-    SerialM.print(F("[3x4x-v147c] colour import saved for "));
-    SerialM.println(slotName((uint8_t)s));
-    if ((uint8_t)s == activeSlot())
+    SerialM.print(F("[3x4x-v155l] colour import saved: "));
+    SerialM.print(done);
+    SerialM.print(F(" consoles, skipped "));
+    SerialM.println(skipped);
+    if (activeTouched)
         colorPresetApply();
 }
 
 void colorPresetStatus()
 {
-    SerialM.print(F("[3x4x-v147c] colour presets:"));
+    SerialM.print(F("[3x4x-v155l] colour presets:"));
     bool any = false;
     for (uint8_t s = 0; s < COLOR_PRESET_SLOTS; s++) {
         if (slots[s].valid) {

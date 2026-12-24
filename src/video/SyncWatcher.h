@@ -19,6 +19,7 @@ void syncFinishSetup();
 // auto-lock or by hand. Stopping the watcher is meant to leave the INPUT sync alone; the output-side servos (frame time
 // lock, best htotal, output rate steering) and the status bar have no reason to stop with it, and did.
 bool syncHeldWithPicture();
+bool syncLossInHold(); // (after v148p) a loss of signal still inside its hold window
 void fastSogAdjust();
 boolean snapToIntegralFrameRate(void);
 boolean checkBoardPower();

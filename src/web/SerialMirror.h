@@ -27,6 +27,9 @@ private:
     size_t lineLen = 0;
     bool lineDecided = false;
     bool lineDropped = false;
+    // (after v155i) RELIABLE MODE, for the diagnostics block: see setReliable()
+    bool reliable = false;
+    uint16_t reliableBudgetMs = 0;
 
     void flushToWebSocket();
     void addToBuffer(char c);
@@ -44,6 +47,16 @@ public:
     // v37: clean = hide repetitive housekeeping lines in the web terminal, full = show everything
     void setCleanLog(bool clean) { cleanLog = clean; }
     bool isCleanLog() { return cleanLog; }
+    // (after v155i) RELIABLE MODE. The mirror drops a frame when the free memory is under 11 KB (flushToWebSocket), which is right for a
+    // log that can wait but made the diagnostics lose whole lines at the start of the block: the board idles at 13 KB and a burst of 80
+    // frames goes under 11 KB for a moment. While the mode is on, a frame that finds the memory low WAITS for it (a few ms at a time, so the
+    // network stack can empty its buffers) before it is sent, up to a total of 1.5 s for the block; past that budget it drops like before.
+    // Only the diagnostics block turns it on (printVideoTimings), never in the middle of anything that cannot wait
+    void setReliable(bool on)
+    {
+        reliable = on;
+        reliableBudgetMs = on ? 1500 : 0;
+    }
     // v37: one-line status for the web UI status bar (marker byte 0x1E + text), sent as its own frame
     void sendStatus(const char *text);
 };

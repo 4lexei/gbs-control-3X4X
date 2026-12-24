@@ -1,4 +1,5 @@
 #include "Deinterlacing.h"
+#include "RegTest.h" // (after v150b) deintWeaveHold
 #include "../core/Globals.h"
 #include "../gbs/GBSController.h"
 #include "../gbs/tv5725.h"
@@ -9,7 +10,8 @@ void enableMotionAdaptDeinterlace()
     freezeVideo();
     GBS::DEINT_00::write(0x19);          // 2_00 // bypass angular (else 0x00)
     GBS::MADPT_Y_MI_OFFSET::write(0x00); // 2_0b  // also used for scanline mixing
-    GBS::MADPT_Y_MI_DET_BYPS::write(0); //2_0a_7  // switch to automatic motion indexing
+    // (after v150b) automatic motion indexing, unless the test switch of Developer asks to keep it bypassed (weave)
+    GBS::MADPT_Y_MI_DET_BYPS::write(deintWeaveHold ? 1 : 0); //2_0a_7
 
     if (rto->videoStandardInput == 1)
         GBS::MADPT_VTAP2_COEFF::write(6); // 2_19 vertical filter

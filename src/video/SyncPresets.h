@@ -27,10 +27,23 @@ bool syncPresetAvailable();
 void syncPresetApplyOdvRecipe();
 bool syncPresetInUse();   // (after v140l) a saved state or a recipe in force
 bool syncPresetReapply(); // (after v140l) writes it again; false when there is nothing
+void syncCoastHold();     // (after v154e) only the coast of the sync in force, written again (after a change of ADC clock moved it)
 // (after v125) the Bonk capture, for the PC Engine's 60.05 Hz games (web code 90)
 void syncPresetApplyOdvRecipe60();
 // (after v126b) temporary test: the 60 Hz recipe with pre / post coast 9 / 9 (web code 92)
 void syncPresetApplyOdvRecipeTest();
+void syncPhaseStep(int8_t dir); // (after v153o) the phase of the sync processor, 5_19, one step at a time
+void syncPhaseReport(char *buf, size_t n);
+void syncCoastStep(bool post, int8_t dir); // (after v152) the coast of the sync, 5_38 / 5_39
+void syncCoastReport(char *buf, size_t n);
+// (after v148u) «¿Usas un ODV-II con esta consola?», per console profile, off for all of them from the factory. It is the
+// only thing that lets the sync-storm rule write a recipe or the saved state (SyncWatcher.cpp). Kept in /odvc.bin.
+bool odvUseOn(uint8_t profile);
+void odvUseToggle(); // flips it for the profile in use (settingsProfile())
+// (after v153) with the switch on, the recipe is imposed and kept: written when it is switched on, after every change of
+// mode and again every two minutes, the saved state of the console if it has one and the 9/9 recipe if it has none
+void odvRecipeTick();
+void odvRecipeHoldMark(); // restarts the two minutes (called after writing the recipe from anywhere else)
 // v68: print the saved state of the active profile, so it can be copied somewhere outside the board.
 void syncPresetPrintSaved();
 

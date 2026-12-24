@@ -30,9 +30,9 @@ void loadDefaultUserOptions()
     uopt->preferScalingRgbhv = 1;
     uopt->wantTap6 = 1;
     uopt->PalForce60 = 0;
-    uopt->matchPresetSource = 1;             // #14
+    uopt->matchPresetSource = 0;             // #14 (after v148zc) off by default and after a factory reset: «Preset según la señal»
     uopt->wantStepResponse = 1;              // #15
-    uopt->wantFullHeight = 1;                // #16
+    uopt->wantFullHeight = 0;                // #16 (after v148zc) off by default and after a factory reset: «Altura completa en 1920×1080»
     uopt->enableCalibrationADC = 1;          // #17
     uopt->scanlineStrength = 0x30;           // #18
     uopt->disableExternalClockGenerator = 0; // #19
@@ -41,6 +41,9 @@ void loadDefaultUserOptions()
     uopt->outputRateMode = 0;                // #21 follow source
     uopt->outputRateExact = 0;               // #214..#219 (after v111b)
     uopt->hProtectForce = 0;                 // (after v126) experimental, off
+    uopt->scanAdvMask = 0;                   // (after v148j) nothing set by the user: the scanline set-up's own values
+    for (uint8_t i = 0; i < 6; i++)
+        uopt->scanAdvVal[i] = 0;
     uopt->outputChosen = 0;                  // #220 (after v111f) nothing picked yet: the web shows the red notice
     uopt->integer1080 = 0;
     uopt->integer1080Narrow = 0;
@@ -201,11 +204,21 @@ static void writeUserPrefsNow()
     f.write((uopt->outputChosen ? 1 : 0) + '0'); // #220 (after v111f) an output was picked by hand
     f.write('h');                                 // (after v126) marked, so a stray digit of an older file is never read as it
     f.write((uopt->hProtectForce ? 1 : 0) + '0');
+    { // (after v148j) 's' + seven bytes as two hex digits: the advanced scanline mask and its six values
+        static const char hx[] = "0123456789ABCDEF";
+        f.write('s');
+        f.write((uint8_t)hx[(uopt->scanAdvMask >> 4) & 15]);
+        f.write((uint8_t)hx[uopt->scanAdvMask & 15]);
+        for (uint8_t i = 0; i < 6; i++) {
+            f.write((uint8_t)hx[(uopt->scanAdvVal[i] >> 4) & 15]);
+            f.write((uint8_t)hx[uopt->scanAdvVal[i] & 15]);
+        }
+    }
 
     f.close();
     syncReverseRotaryEncoderIsrMirror(); // before the comparison: it must run on every call, as it always did
     if (f.over) { // should never happen: the buffer is bigger than the file
-        SerialM.println(F("[3x4x-v147c] preferences: buffer too small, not saved"));
+        SerialM.println(F("[3x4x-v155l] preferences: buffer too small, not saved"));
         return;
     }
     if (prefsSameAsFlash(f.b, f.n))

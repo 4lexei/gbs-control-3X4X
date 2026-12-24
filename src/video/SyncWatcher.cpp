@@ -1,4 +1,5 @@
 #include "SyncWatcher.h"
+#include "RegTest.h" // (after v150b) deintWeaveHold
 #include "../core/Globals.h"
 #include "../web/SerialMirror.h"
 #include "../hardware/LEDControl.h"
@@ -271,6 +272,20 @@ void calibrateAdcOffset()
 static unsigned long autoLockGraceUntil = 0;
 static unsigned long autoRetryAt = 0; // v66: when the next hands-free attempt starts (0 = none pending)
 
+static unsigned long tolerantHoldUntil = 0; // v63: while this is in the future the preset is held (tolerant sync)
+static unsigned long blipEndedAt = 0;       // (after v148r) when a loss inside its hold window ended
+
+// (after v148p) true while a loss of signal is inside its hold window: the picture is frozen and nothing has been given up yet,
+// so the status bar must not announce a lost signal (it did, for a moment, at the Saturn's jump to the SEGA logo)
+bool syncLossInHold()
+{
+    if (rto->noSyncCounter != 0)
+        return tolerantHoldUntil != 0 && (long)(millis() - tolerantHoldUntil) < 0;
+    // the signal is back after a blip: the stable count restarts from 0 and the bar would say «No signal / syncing...» until it
+    // passes 20 again, with the picture already up; it stays quiet for a moment more
+    return blipEndedAt != 0 && (millis() - blipEndedAt) < 2000;
+}
+
 bool syncHeldWithPicture()
 {
     return !rto->syncWatcherEnabled && rto->boardHasPower && !rto->sourceDisconnected &&
@@ -315,7 +330,7 @@ void syncFinishSetup()
             }
             GBS::TEST_BUS_SEL::write(debugRegBackup);
             GBS::PAD_BOUT_EN::write(debugPinBackup);
-            SerialM.println(F("[3x4x-v147c] auto gain: one pass while locking"));
+            SerialM.println(F("[3x4x-v155l] auto gain: one pass while locking"));
         }
     }
 }
@@ -328,7 +343,7 @@ void syncAutoLockRearm()
     rto->clampPositionIsSet = false;
     rto->continousStableCounter = 0;
     autoLockGraceUntil = millis() + 1200;
-    SerialM.println(F("[3x4x-v147c] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
+    SerialM.println(F("[3x4x-v155l] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
 }
 
 // v66: hands-free attempts. While auto-retry is on, a locked state is let go again after a few seconds so the next
@@ -344,7 +359,7 @@ void syncAutoRetryTick()
     autoRetryAt = 0;
     rto->syncWatcherEnabled = true;
     syncAutoLockRearm();
-    SerialM.println(F("[3x4x-v147c] auto-retry: next attempt"));
+    SerialM.println(F("[3x4x-v155l] auto-retry: next attempt"));
 }
 
 void runSyncWatcher()
@@ -379,7 +394,7 @@ void runSyncWatcher()
         // A STORM: 4 losses within 15 s (the ODV at power on, jumping again and again, with the board too busy recovering
         // for the web to answer). Then the saved state goes in at once, without waiting for a stable signal that never
         // comes, so the sync settles and the interface answers again. Only with a saved state: a source without one
-        // (no ODV, no saved state) never gets anything written by this.
+        // (no ODV, no saved state) never gets anything written by this. (after v148u) And only with the console's ODV-II switch on.
         static unsigned long stormStart = 0, stormCooldown = 0;
         static uint8_t stormCount = 0;
         if (rto->statLosses != lastLosses) {
@@ -393,21 +408,20 @@ void runSyncWatcher()
             stormCount++;
             // with nothing in force, the recipe of the «receta de prueba» button is the one written: the 60 Hz recipe with
             // pre/post coast 9/9, the best one so far (it locks at the first try with the GameCube and the PC Engine)
-            // (after v145b) ONLY THE CONSOLES THAT CAN GO THROUGH THE ODV, the ones with no RGB of their own: PC Engine,
-            // GameCube, NES, Nintendo 64, and the unknown / «Others» profile. A console with RGB (Saturn, Mega Drive, SNES,
-            // Dreamcast...) never goes through the ODV: its short losses (mode changes, menus switching resolution) are its
-            // own and nothing is written
+            // (after v148u) ONLY WITH THE «ODV-II» SWITCH of the console on (off from the factory, web: «uso ODV-II con esta
+            // consola»). The console is the profile in use; during a mode jump the detection can let go of a recognised console
+            // for an instant (Saturn into 480i), and with the switch off nothing is written then either.
             const uint8_t sp = settingsProfile();
-            const bool odvCapable = sp == 0 || sp == 3 || sp == CONSOLE_PROFILE_GAMECUBE || sp == CONSOLE_PROFILE_OTHERS ||
-                                    strcmp(consoleProfileName(sp), "NES") == 0 || strcmp(consoleProfileName(sp), "Nintendo 64") == 0;
+            const bool odvCapable = odvUseOn(sp);
             if (stormCount >= 4 && odvCapable && (stormCooldown == 0 || millis() - stormCooldown > 15000UL)) {
                 stormCount = 0;
                 stormCooldown = millis();
                 reloadPending = false;
-                SerialM.println(F("[3x4x-v147c] sync jumping (4 losses in 15 s): writing the sync"));
+                SerialM.println(F("[3x4x-v155l] sync jumping (4 losses in 15 s): writing the sync"));
                 // the saved state, or with nothing saved the recipe of the «receta de prueba» button (only ODV consoles get here)
                 if (!syncPresetReapply())
                     syncPresetApplyOdvRecipeTest();
+                odvRecipeHoldMark(); // (after v153) the two minutes count from this writing
             }
         }
         if (reloadPending) {
@@ -420,7 +434,7 @@ void runSyncWatcher()
             } else if (millis() - stableSince > 1500) {
                 reloadPending = false;
                 syncPresetReapply();
-                SerialM.println(F("[3x4x-v147c] sync lost and back: the sync in force written again"));
+                SerialM.println(F("[3x4x-v155l] sync lost and back: the sync in force written again"));
             }
         }
     }
@@ -428,7 +442,7 @@ void runSyncWatcher()
     static uint8_t newVideoModeCounter = 0;
     static uint16_t activeStableLineCount = 0;
     static unsigned long lastSyncDrop = millis();
-    static unsigned long tolerantHoldUntil = 0; // v63: while this is in the future the preset is held (tolerant sync)
+    static bool holdWasActive = false;          // (after v148p) a hold window is open or has just run out
     static unsigned long lastLineCountMeasure = millis();
 
     uint16_t thisStableLineCount = 0;
@@ -558,10 +572,12 @@ void runSyncWatcher()
         if (rto->noSyncCounter == 1) {
             rto->statLosses++;
             freezeVideo();
-            if (uopt->tolerantSync) {
-                // v63: start the hold window on the first bad read
-                tolerantHoldUntil = millis() + 3000; // v64: 0.9 s was far too short
-            }
+            // (after v148p) the hold window now opens on every loss, not only with «sync tolerante»: 2 s, or the 3 s of that option. A
+            // loss shorter than that (the Saturn reconfiguring its video between the SEGA screen and the Saroo menu) only freezes the
+            // picture; a different stable format ends it at once, because that case is handled by the new-format branch below, which
+            // is not behind this hold.
+            tolerantHoldUntil = millis() + (uopt->tolerantSync ? 3000 : 2000); // v63 / v64
+            holdWasActive = true;
             return; // do nothing else
         }
 
@@ -572,12 +588,19 @@ void runSyncWatcher()
         // signal is really gone the window expires and the normal recovery runs as always.
         // v66: the SOG level bump of the block below is the one recovery step that is NOT held back, because walking that
         // level up is how a marginal source finds a level that holds (measured: the working state sits at 14).
-        if (uopt->tolerantSync && tolerantHoldUntil != 0 && (long)(millis() - tolerantHoldUntil) < 0) {
+        if (tolerantHoldUntil != 0 && (long)(millis() - tolerantHoldUntil) < 0) {
             if (rto->noSyncCounter == 2 && rto->currentLevelSOG <= 1 && videoStandardInputIsPalNtscSd()) {
                 rto->currentLevelSOG += 1;
                 setAndUpdateSogLevel(rto->currentLevelSOG);
             }
             return;
+        }
+
+        if (holdWasActive && rto->noSyncCounter < 0x05ff) { // (the 0x05ff / 0x07fe values are set on purpose elsewhere: left alone)
+            // (after v148p) the hold ran out and the signal is still gone: the recovery steps count from here as for a fresh loss
+            // (several of them fire on an exact count that the hold would otherwise have gone past)
+            holdWasActive = false;
+            rto->noSyncCounter = 2;
         }
 
         rto->phaseIsSet = 0;
@@ -826,6 +849,8 @@ void runSyncWatcher()
                 }
                 rto->videoStandardInput = detectedVideoMode;
                 rto->noSyncCounter = 0;
+                tolerantHoldUntil = 0; // (after v148p) a new format ends the hold
+                holdWasActive = false;
                 rto->continousStableCounter = 0; // also in postloadsteps
                 newVideoModeCounter = 0;
                 activeStableLineCount = 0;
@@ -849,7 +874,11 @@ void runSyncWatcher()
         }
     } else if (getStatus16SpHsStable() && detectedVideoMode != 0 && rto->videoStandardInput != 15 && (rto->videoStandardInput == detectedVideoMode)) {
         // last used mode reappeared / stable again
+        if (tolerantHoldUntil != 0 && (long)(millis() - tolerantHoldUntil) < 0) {
+            blipEndedAt = millis(); // (after v148r) the signal came back inside the hold window: a blip, not a loss
+        }
         tolerantHoldUntil = 0; // v63: sync is back, arm the hold again for the next dropout
+        holdWasActive = false;
         if (rto->continousStableCounter < 255) {
             rto->continousStableCounter++;
         }
@@ -948,13 +977,20 @@ void runSyncWatcher()
                 if (uopt->autoRetrySync) {
                     autoRetryAt = millis() + 3500; // v66: hands-free attempts, so only watching and capturing is left
                 }
-                SerialM.print(F("[3x4x-v147c] auto-lock: sync watcher paused at "));
+                SerialM.print(F("[3x4x-v155l] auto-lock: sync watcher paused at "));
                 SerialM.print(want);
                 SerialM.println(F(" stable reads (the watcher kept quiet while counting). Press SyncWatcher to try again from a clean state; nothing is detected while it is paused"));
             }
         }
 
         if (rto->continousStableCounter >= 3) {
+            // (after v151, tried and reverted) SCANLINES WITH A 480p SOURCE. The deinterlacer is idle with a progressive
+            // source, so the path the scanlines borrow looked free, and a block here switched them on for standard 3. It was
+            // tried on the board: with the bypass of 2_00_7 at 0 the picture doubles, mixed against a displaced copy of the
+            // frame itself, and at 1 the picture is clean but NO line appears, at any strength. The mix of the current line
+            // against the previous field, which is the only per line darkening this chip has, does not run with a progressive
+            // source. So standard 3 stays out, and the scanlines stay a thing of 240p, where they are a reproduction and not
+            // an effect. Room is not what is missing, the mechanism is: a 480p mode scaled x2 to 1080p would not fix it
             if ((rto->videoStandardInput == 1 || rto->videoStandardInput == 2) &&
                 !rto->outModeHdBypass && rto->noSyncCounter == 0) {
                 // deinterlacer and scanline code
@@ -992,7 +1028,7 @@ void runSyncWatcher()
                                 }
                                 enableMotionAdaptDeinterlace();
                                 // (after v107y) say it when the firmware switches it by itself
-                                SerialM.print(F("[3x4x-v147c] motion adaptive ON (vp "));
+                                SerialM.print(F("[3x4x-v155l] motion adaptive ON (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {
@@ -1011,10 +1047,12 @@ void runSyncWatcher()
                         filteredLineCountMotionAdaptiveOn = 0;
                         if (filteredLineCountMotionAdaptiveOff >= 2) // at least >= 2
                         {
-                            if (uopt->deintMode == 0 && rto->motionAdaptiveDeinterlaceActive) {
+                            // (after v150b) with the weave switch of Developer on, the deinterlacer is not switched off here:
+                            // these uneven line counts are exactly those of a 480i source, so the test could never be made
+                            if (uopt->deintMode == 0 && rto->motionAdaptiveDeinterlaceActive && !deintWeaveHold) {
                                 disableMotionAdaptDeinterlace();
                                 // (after v107y) and when it switches it off by itself
-                                SerialM.print(F("[3x4x-v147c] motion adaptive OFF (vp "));
+                                SerialM.print(F("[3x4x-v155l] motion adaptive OFF (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {

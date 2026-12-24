@@ -10,6 +10,7 @@ extern bool scaleHorizontalFine;
 // [patch perfect-scale] returns true if the exact target value was reached
 bool scaleHorizontalTo(uint16_t target);
 void scaleHorizontal(uint16_t amountToScale, bool subtracting);
+void fixHorizontalParity(uint16_t hscale, uint16_t htotal); // (after v148v) the parity rule of the scale step, for the modes of ours
 void scaleVertical(uint16_t amountToScale, bool subtracting);
 bool scaleVerticalTo(uint16_t target);
 

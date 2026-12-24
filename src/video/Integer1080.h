@@ -26,6 +26,7 @@ void integer720Load();
 void integerLowApply(uint16_t nativeWidth);
 void integerLowLoad();
 // v62: 1 = Mega Drive, 2 = SNES / NES, 3 = PC Engine (PC Engine uses the Mega Drive values for now)
+bool consoleHasOwnModes(); // (after v148zs) false for the consoles with no measurements: no modes of ours, the factory preset places
 uint8_t activeConsoleProfile();
 // v107p: 0 unknown, 1 Mega Drive, 2 SNES / NES, 3 PC Engine: whose picture memory is in use
 // (after v107v) 4..17: the profiles without measurements (the list), chosen by hand; activeConsoleProfile() gives 1 for them
@@ -50,6 +51,11 @@ bool dcVgaWanted();
 void dcVgaLoad();      // at the load: notes Rama's ADC clock, then places
 void dcVga1080Apply(); // the placement (again in the 700 ms pass): «4:3» or, with the ADC clock lowered, «16:9» 2 x 2
 const char *consoleProfileName(uint8_t prof); // the name the status bar prints after "profile "
+// (after v153j) THE ONE ANSWER to "which console's memory is this": 0 for a console the firmware does not know, which keeps
+// a slot of its own and never borrows another console's, otherwise the profile in use. Colours, sync states, auto gain and
+// whatever comes next use this and nothing else, so no memory can end up answering to two different rules.
+uint8_t consoleSlot();
+const char *consoleSlotName(uint8_t slot); // slot 0 = "unknown console", the others as consoleProfileName
 // v107q: true where the mode has three size steps (square, CRT, wide): the Mega Drive in PAL 1080p x4
 bool sizeStepsThree();
 bool sizeStepsTwoMd();
@@ -57,8 +63,15 @@ bool sizeStepsTwoMd();
 void edgesNote(uint8_t which, int16_t amount);
 void edgesTick();
 bool interlacedNow(); // (after v146b) 480i / 576i, for the status bar
+// (after v153o) THE ONE RULE OF THE 320 / 352 px BUTTONS: true where the console in the mode in use has them (the Saturn in
+// every 720p / 1080p mode; the PC Engine in 720p x3 and x4, 1080p x4 and 1080p x5 16:9). The command that presses them
+// refuses by it and the status reports it (wbt=), so the web shows the buttons only where they work
+bool widthButtonsAvailable();
 extern uint8_t saturnWidth; // (after v145b) 3 = 320 px, 4 = 352 px
 void edgesFlushNow();
+// (after v155f) the total dump (RAM, borders and position of every mode), made a line at a time for the web to download in chunks
+void totalDumpBegin();
+size_t totalDumpFill(uint8_t *buf, size_t maxLen); // bytes written; 0 when the dump is over
 void edgesResetMode();
 void edgesDiscardPending();
 // (after v123j) the picture position (Mover), kept per mode like the borders
@@ -74,6 +87,7 @@ void keepHbStWithDisplayEdge(); // in UserCommandHandler.cpp
 // v50: the preset load resets the chip (resetDigital / ResetSDRAM) after the mode registers were written; a later register
 // write (the scale button did it) used to clear the glitches. Writes the same mode again once, without moving HB_ST.
 void integer720ReapplyTick();
+void integerSettleResetTick(); // (after v154l) test: one more SDRAM reset on the settled picture
 
 // v51: true when the console profile is SNES / NES (chosen or detected), false for Mega Drive
 bool integerIsSnesProfile();

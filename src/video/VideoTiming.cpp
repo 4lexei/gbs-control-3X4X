@@ -1,9 +1,11 @@
+#include "../gbs/GBSRegister.h"
 #include "VideoTiming.h"
 #include "../core/Globals.h"
 #include "../web/SerialMirror.h"
 #include "../gbs/GBSController.h"
 #include "../gbs/GBSSync.h"
 #include "../video/VideoInput.h"
+#include "../video/ModeTable.h"
 #include "../video/Integer1080.h" // v88: memClockMhzFor() for the MEM line of the dump
 #include "../gbs/tv5725.h"
 #include "framesync.h"
@@ -109,7 +111,7 @@ uint16_t getCsVsStop()
     return (GBS::SP_SDCS_VSSP_REG_H::read() << 8) + GBS::SP_SDCS_VSSP_REG_L::read();
 }
 
-void printVideoTimings()
+static void printVideoTimingsBody()
 {
     if (rto->presetID < 0x20) {
         SerialM.println(F(""));
@@ -211,11 +213,13 @@ void printVideoTimings()
         SerialM.print(pllMs);
         SerialM.print(F(" = "));
         const uint16_t mhz = memClockMhzFor(pllMs);
-        if (mhz)
+        if (mhz) {
             SerialM.print(mhz);
-        else
-            SerialM.print(F("feedback"));
-        SerialM.print(F(" MHz | phase "));
+            SerialM.print(F(" MHz"));
+        } else {
+            SerialM.print(F("feedback clock")); // (after v153r) PLL_MS 2 has no fixed frequency: it runs from the output clock
+        }
+        SerialM.print(F(" | phase "));
         SerialM.print(phase);
         SerialM.print(F("/15 (bits inter/clk/fbk/invert "));
         SerialM.print((phase >> 0) & 1);
@@ -224,6 +228,98 @@ void printVideoTimings()
         SerialM.print((phase >> 3) & 1);
         SerialM.println(')');
     }
+    // (after v148n) the ADC clock and sampling phase belong in the dump too: with them a measured mode can bring its phase back,
+    // as it does with the memory. PA_ADC_S has 32 steps (0..31), read from the chip, whether it was chosen by hand or automatically.
+    SerialM.print(F("ADC clk/phase: PLLAD_MD "));
+    SerialM.print(GBS::PLLAD_MD::read());
+    SerialM.print(F(" | phase "));
+    SerialM.print(GBS::PA_ADC_S::read());
+    SerialM.println(F("/31"));
+    // (after v153o) the phase of the sync processor (5_19), which the automatic search picks at every lock and which was
+    // only readable in the hex of the register block. 32 steps (0..31)
+    SerialM.print(F("Sync phase: PA_SP_S "));
+    SerialM.print(GBS::PA_SP_S::read());
+    SerialM.println(F("/31"));
+    // (after v154i) the firmware's own state, which the registers do not show: the dump of a picture with a fault and the dump of the
+    // same picture clean came out identical register by register, so what differs lives here (loads, frame time lock, flags)
+    SerialM.print(F("Load        : full loads since start "));
+    SerialM.print(diagLoadCount());
+    SerialM.print(F(" | last one finished "));
+    SerialM.print(diagMsSinceLoad());
+    SerialM.println(F(" ms ago"));
+    SerialM.print(F("Input       : HT "));
+    SerialM.print(GBS::STATUS_SYNC_PROC_HTOTAL::read());
+    SerialM.print(F(" VT "));
+    SerialM.print(GBS::STATUS_SYNC_PROC_VTOTAL::read());
+    SerialM.print(F(" | IF VT "));
+    SerialM.print(GBS::VPERIOD_IF::read());
+    SerialM.print(F(" | out HT "));
+    SerialM.print(GBS::VDS_HSYNC_RST::read());
+    SerialM.print(F(" VT "));
+    SerialM.println(GBS::VDS_VSYNC_RST::read());
+    SerialM.print(F("Norm        : "));
+    SerialM.print(modeTableNormName());
+    SerialM.print(F(" | field rate "));
+    SerialM.println(modeTableLastRate(), 4);
+    {
+        char key[120];
+        modeTableDescribe(key, sizeof(key));
+        SerialM.print(F("Row         : "));
+        SerialM.println(key);
+    }
+    SerialM.print(F("FTL         : on "));
+    SerialM.print(uopt->enableFrameTimeLock ? 1 : 0);
+    SerialM.print(F(" method "));
+    SerialM.print(uopt->frameTimeLockMethod);
+    SerialM.print(F(" | last correction "));
+    SerialM.print(FrameSync::getSyncLastCorrection());
+    SerialM.print(F(" | target phase "));
+    SerialM.print(g_ftlTargetPhase);
+    // (after v154l) the unit of the lock's measure is the processor's clock cycles, not microseconds: the phase is given in degrees
+    // of the input frame (the target is 90) and the period in ticks
+    SerialM.print(F(" | measured phase "));
+    {
+        const int32_t per = FrameSync::getLastMeasuredPeriod();
+        if (per > 0)
+            SerialM.print((float)FrameSync::getLastMeasuredPhase() * 360.0f / (float)per, 1);
+        else
+            SerialM.print(F("n/a"));
+    }
+    SerialM.print(F(" deg of a "));
+    SerialM.print(FrameSync::getLastMeasuredPeriod());
+    SerialM.print(F("-tick period"));
+    SerialM.print(F(" | autoBestHtotal "));
+    SerialM.print(rto->autoBestHtotalEnabled ? 1 : 0);
+    SerialM.print(F(" lock fail ignore "));
+    SerialM.println(rto->syncLockFailIgnore);
+    SerialM.print(F("Flags       : no-sync "));
+    SerialM.print(rto->noSyncCounter);
+    SerialM.print(F(" stable "));
+    SerialM.print(rto->continousStableCounter);
+    SerialM.print(F(" retries "));
+    SerialM.print(rto->failRetryAttempts);
+    SerialM.print(F(" | frozen "));
+    SerialM.print(rto->videoIsFrozen ? 1 : 0);
+    SerialM.print(F(" clamp set "));
+    SerialM.print(rto->clampPositionIsSet ? 1 : 0);
+    SerialM.print(F(" coast set "));
+    SerialM.print(rto->coastPositionIsSet ? 1 : 0);
+    SerialM.print(F(" phase set "));
+    SerialM.print(rto->phaseIsSet ? 1 : 0);
+    SerialM.print(F(" scanlines "));
+    SerialM.println(rto->scanlinesEnabled ? 1 : 0);
+    // (after v148s) the video registers close the dump, so two modes can be compared register by register
+    printRegisterBlock();
+}
+
+// (after v155i) the block of the diagnostics goes out in RELIABLE MODE of the log mirror: its lines wait for the free memory instead of
+// being dropped when a burst of frames takes it under 11 KB (dumps came out missing their first lines: HB, HB(d), HScale...)
+void printVideoTimings()
+{
+    SerialM.setReliable(true);
+    printVideoTimingsBody();
+    SerialM.flush();
+    SerialM.setReliable(false);
 }
 
 void set_htotal(uint16_t htotal)
@@ -484,6 +580,22 @@ boolean applyBestHTotal(uint16_t bestHTotal)
             }
         }
         return true; // nothing to do
+    }
+
+    // (after v148zk) a mode of ours carries a measured window, so the recalculation of the rest of this function, which moves
+    // the four blanking edges and the HSync in proportion to the new HT, must not reach it: that is what corrupted the Saturn
+    // 720p x3 4:3 of 352 px. Only the new HT is written here, at the start of a field as the rest of the function does.
+    // (after v148zl) no parity step either: with the HT at 2414 after a cut of signal (Thunder Force at the start of a level)
+    // it took the HB SP of that mode from the measured 153 to 152 and corrupted the picture (the dump 13:18). And the HT
+    // cannot be left alone altogether, as v148zl did: it is this adjust that brings it to the value the mode was measured on
+    if (rto->integer1080Active || rto->integer720Active || rto->integerLowActive) {
+        uint16_t timeout = 0;
+        while ((GBS::STATUS_VDS_FIELD::read() == 1) && (++timeout < 400))
+            ;
+        while ((GBS::STATUS_VDS_FIELD::read() == 0) && (++timeout < 800))
+            ;
+        GBS::VDS_HSYNC_RST::write(bestHTotal); // (after v148zl) without a line in the log: it fires on every resync
+        return true;
     }
 
     if (GBS::GBS_OPTION_PALFORCED60_ENABLED::read() == 1) {

@@ -9,6 +9,50 @@ bool scaleHorizontalFine = false;
 // [patch perfect-scale] suppresses the per-step console output while scaleHorizontalTo() runs
 static bool scaleQuiet = false;
 
+// (after v148v) the parity rule of the scaling step, on its own: with HScale below 512 the blanking edges want a parity that
+// depends on the scale and on the line total (HB ST even; HB SP odd or even following the HScale and HT parity; DIS HB ST not
+// under HB ST). The scale buttons applied it on every touch, so a mode loaded from a table with the wrong parity for the HT
+// of that load (HT changes with the input rate, 2156 / 2159 on the same Saturn mode) came out with faint vertical bands until the
+// scale was touched. Called after a mode of ours is written, with the HT in force.
+void fixHorizontalParity(uint16_t hscale, uint16_t htotal)
+{
+    typedef TV5725<GBS_ADDR> GBS;
+    if (hscale < 512) {
+        if (hscale % 2 == 0) { // hscale 512 / even
+            if (GBS::VDS_HB_ST::read() % 2 == 1) {
+                GBS::VDS_HB_ST::write(GBS::VDS_HB_ST::read() + 1);
+            }
+            if (htotal % 2 == 1) {
+                if (GBS::VDS_HB_SP::read() % 2 == 0) {
+                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
+                }
+            } else {
+                if (GBS::VDS_HB_SP::read() % 2 == 1) {
+                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
+                }
+            }
+        } else { // hscale 499 / uneven
+            if (GBS::VDS_HB_ST::read() % 2 == 1) {
+                GBS::VDS_HB_ST::write(GBS::VDS_HB_ST::read() + 1);
+            }
+            if (htotal % 2 == 0) {
+                if (GBS::VDS_HB_SP::read() % 2 == 1) {
+                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
+                }
+            } else {
+                if (GBS::VDS_HB_SP::read() % 2 == 0) {
+                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
+                }
+            }
+        }
+        // if scaling was < 512 and HB_ST moved, align with VDS_DIS_HB_ST
+        if (GBS::VDS_DIS_HB_ST::read() < GBS::VDS_HB_ST::read()) {
+            GBS::VDS_DIS_HB_ST::write(GBS::VDS_HB_ST::read());
+        }
+    }
+
+}
+
 void scaleHorizontal(uint16_t amountToScale, bool subtracting)
 {
     typedef TV5725<GBS_ADDR> GBS;
@@ -87,40 +131,7 @@ void scaleHorizontal(uint16_t amountToScale, bool subtracting)
         }
     }
 
-    // fix scaling < 512 glitch: factor even, htotal even: hbst / hbsp should be even, etc
-    if (hscale < 512) {
-        if (hscale % 2 == 0) { // hscale 512 / even
-            if (GBS::VDS_HB_ST::read() % 2 == 1) {
-                GBS::VDS_HB_ST::write(GBS::VDS_HB_ST::read() + 1);
-            }
-            if (htotal % 2 == 1) {
-                if (GBS::VDS_HB_SP::read() % 2 == 0) {
-                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
-                }
-            } else {
-                if (GBS::VDS_HB_SP::read() % 2 == 1) {
-                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
-                }
-            }
-        } else { // hscale 499 / uneven
-            if (GBS::VDS_HB_ST::read() % 2 == 1) {
-                GBS::VDS_HB_ST::write(GBS::VDS_HB_ST::read() + 1);
-            }
-            if (htotal % 2 == 0) {
-                if (GBS::VDS_HB_SP::read() % 2 == 1) {
-                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
-                }
-            } else {
-                if (GBS::VDS_HB_SP::read() % 2 == 0) {
-                    GBS::VDS_HB_SP::write(GBS::VDS_HB_SP::read() - 1);
-                }
-            }
-        }
-        // if scaling was < 512 and HB_ST moved, align with VDS_DIS_HB_ST
-        if (GBS::VDS_DIS_HB_ST::read() < GBS::VDS_HB_ST::read()) {
-            GBS::VDS_DIS_HB_ST::write(GBS::VDS_HB_ST::read());
-        }
-    }
+    fixHorizontalParity(hscale, htotal);
 
     if (!scaleQuiet) {
         SerialM.print(F("HScale: "));

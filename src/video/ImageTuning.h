@@ -52,4 +52,11 @@ void resetManualPhaseAdc();
 // v107j: all the values above in one keyed line for the web status bar ("v pk=1 st=1 ..."); see the .cpp
 void imageTuningReport(char *buf, size_t n);
 
+// (after v148zp) the five bands of the peaking, one at a time (Developer): see the .cpp
+void pkBandCycle();
+void pkBandStep(uint8_t which, int8_t delta); // 0 gain, 1 core, 2 limit
+void pkVerticalToggle(); // (after v148zr) the vertical path of the peaking, bypassed by the presets
+void pkLineBufToggle();  // (after v148zr) its line buffer, bypassed too
+void pkBandReport(char *buf, size_t n);
+
 #endif // IMAGE_TUNING_H
