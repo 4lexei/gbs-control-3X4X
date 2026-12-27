@@ -3,7 +3,7 @@
 #include "../gbs/GBSController.h"
 #include "../gbs/GBSPresets.h"
 #include "tv5725.h"
-uint8_t activeConsoleProfile(); // (after v111g) Integer1080.cpp
+#include "../video/Integer1080.h" // activeConsoleProfile(), settingsProfile(), CONSOLE_PROFILE_SATURN
 
 void setAndUpdateSogLevel(uint8_t level)
 {
@@ -52,7 +52,8 @@ void setAndLatchPhaseADC()
         // saved sync state brings phase 15 (good in 720p). So in 1080p x4 this console samples at 16, unless a phase was
         // set by hand.
         rto->phaseADC = 16;
-    } else if (activeConsoleProfile() == 5 && !rto->syncPresetActive && (rto->integer1080Active || rto->integer720Active || rto->integerLowActive)) {
+    } else if (settingsProfile() == CONSOLE_PROFILE_SATURN && !rto->syncPresetActive && (rto->integer1080Active || rto->integer720Active || rto->integerLowActive)) {
+        // (after v156c) the profile is read with settingsProfile(): activeConsoleProfile() gives 1 for the Saturn, so this never ran
         // (after v148n) Saturn, every integer mode (1080p, 720p and 480p): ADC phase 24. Measured with the Sharpness pattern at ADC 2562 (multiple clock) and
         // 2400 (not a multiple), phases 0..31: two plateaus, 0..14 and 16..31, the second ~2 levels clearer (brightness, same
         // sharpness: thin bar 15-17 px wide in both). 24 is the middle of the clear plateau, away from the steps at 15 / 16 and 31 / 0.

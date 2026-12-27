@@ -209,21 +209,22 @@ static uint16_t broadPulseLen()
     return cached;
 }
 
-static const char *consoleGuess(float sfr)
+// (after v156d) the names stay in flash; the caller copies the one it needs
+static PGM_P consoleGuess(float sfr)
 {
-    if (sfr > 59.905f && sfr < 59.930f) return "Mega Drive NTSC";
-    if (sfr > 59.80f && sfr < 59.84f) return "PC Engine";
+    if (sfr > 59.905f && sfr < 59.930f) return PSTR("Mega Drive NTSC");
+    if (sfr > 59.80f && sfr < 59.84f) return PSTR("PC Engine");
     // (after v123d) 2026-11-22: Bonk runs 262-line frames instead of 263, 59.8249 * 263 / 262 = 60.0532
     // Hz, and came out undetected. A second PC Engine window; the SNES / NES one starts at 60.08.
-    if (sfr > 60.045f && sfr < 60.065f) return "PC Engine";
-    if (sfr > 49.60f && sfr < 49.80f) return "Mega Drive PAL";
-    if (sfr > 50.12f && sfr < 50.22f) return "Mega Drive NTSC @50Hz";
-    if (sfr > 59.35f && sfr < 59.45f) return "Mega Drive PAL @60Hz";
+    if (sfr > 60.045f && sfr < 60.065f) return PSTR("PC Engine");
+    if (sfr > 49.60f && sfr < 49.80f) return PSTR("Mega Drive PAL");
+    if (sfr > 50.12f && sfr < 50.22f) return PSTR("Mega Drive NTSC @50Hz");
+    if (sfr > 59.35f && sfr < 59.45f) return PSTR("Mega Drive PAL @60Hz");
     // v39, measured: SNES / NES PAL 50.0073 Hz, SNES PAL forced to 60 Hz 59.55 Hz, SNES / NES NTSC ~60.10 Hz
-    if (sfr > 49.995f && sfr < 50.02f) return "SNES / NES PAL";
-    if (sfr > 59.50f && sfr < 59.60f) return "SNES PAL @60Hz";
-    if (sfr > 60.08f && sfr < 60.12f) return "SNES / NES NTSC";
-    return "";
+    if (sfr > 49.995f && sfr < 50.02f) return PSTR("SNES / NES PAL");
+    if (sfr > 59.50f && sfr < 59.60f) return PSTR("SNES PAL @60Hz");
+    if (sfr > 60.08f && sfr < 60.12f) return PSTR("SNES / NES NTSC");
+    return nullptr;
 }
 
 // v37: status bar line for the web UI
@@ -234,6 +235,7 @@ static const char *consoleGuess(float sfr)
 // The web UI renders this with white-space: pre-line, and markActiveModes() matches on substrings of it, so the tokens
 // "720p x3", "720p x4", "720p x5", "1080p x4", "1080p x5", "16:9" and "step n/4" must survive any rewording here.
 static const char *statusBarLine = nullptr; // (after v148zo) see statusBarText()
+static unsigned long statusHttpAt = 0;      // (after v156c) when /status was last asked for; 0 = never
 
 // (after v155j) THE SHORT NOTICES CARRY THE STATE OF THE SWITCHES. While there is no steady sync the bar is not sent, only a notice, and the
 // buttons that read their state from the bar's data line (ODV-II, the experimental switch) stayed as they were: the switch was acting and
@@ -242,8 +244,8 @@ static const char *statusBarLine = nullptr; // (after v148zo) see statusBarText(
 static void sendStatusNotice(const char *text)
 {
     char n[56];
-    snprintf(n, sizeof(n), "%s\nodv=%u hpf=%u", text, (unsigned)(odvUseOn(settingsProfile()) ? 1 : 0), (unsigned)uopt->hProtectForce);
-    SerialM.sendStatus(n);
+    snprintf_P(n, sizeof(n), PSTR("%s\nodv=%u hpf=%u"), text, (unsigned)(odvUseOn(settingsProfile()) ? 1 : 0), (unsigned)uopt->hProtectForce);
+    statusBarLine = SerialM.sendStatus(n); // (after v156c) /status gives the notice too, not the bar from before the signal was lost
 }
 
 static void sendStatusBar(float sfr, float ofr)
@@ -261,10 +263,14 @@ static void sendStatusBar(float sfr, float ofr)
     const char *wat = uopt->autoRetrySync ? " | retrying" : (rto->syncWatcherEnabled ? "" : " | watcher off"); // v64 / v66
     char stats[40] = "";
     if (rto->statLosses || rto->statRetries)
-        snprintf(stats, sizeof(stats), " | losses %u retries %u", (unsigned)rto->statLosses, (unsigned)rto->statRetries);
+        snprintf_P(stats, sizeof(stats), PSTR(" | losses %u retries %u"), (unsigned)rto->statLosses, (unsigned)rto->statRetries);
 
     // ---- line 2: console detected, profile selected
-    const char *guess = consoleGuess(sfr);
+    char rateGuess[28] = "";
+    if (PGM_P found = consoleGuess(sfr)) {
+        strncpy_P(rateGuess, found, sizeof(rateGuess) - 1);
+    }
+    const char *guess = rateGuess;
     // (after v107w) the guess reads the field rate only; the detection now also looks at interlacing, so where they part
     // the bar follows the detection: the Dreamcast by name, and nothing where an interlaced source was refused
     if (rto->consoleDetectIsFresh) {
@@ -303,7 +309,7 @@ static void sendStatusBar(float sfr, float ofr)
             pname = consoleProfileName(uopt->consoleProfile);
         else if (uopt->consoleProfile == 0 && settingsProfile() >= CONSOLE_PROFILE_FIRST_EMPTY)
             pname = consoleProfileName(settingsProfile()); // (after v107w) "profile auto Dreamcast"
-        snprintf(prof, sizeof(prof), "profile %s%s", uopt->consoleProfile == 0 ? "auto " : "", pname);
+        snprintf_P(prof, sizeof(prof), PSTR("profile %s%s"), uopt->consoleProfile == 0 ? "auto " : "", pname);
     }
 
     // ---- line 3: resolution, mode, aspect, step
@@ -344,27 +350,27 @@ static void sendStatusBar(float sfr, float ofr)
         uint8_t st = two ? ((uopt->sizeStep & 3) ? 1 : 0) : (uopt->sizeStep & 3);
         if (three && st > 2)
             st = 2;
-        snprintf(width, sizeof(width), " | step %u/%u %s", (unsigned)(st + 1), two ? 2u : (three ? 3u : 4u), stepName[st]);
+        snprintf_P(width, sizeof(width), PSTR(" | step %u/%u %s"), (unsigned)(st + 1), two ? 2u : (three ? 3u : 4u), stepName[st]);
         // (after v130d) the PC Engine's 320 / 352 px buttons in PAL: the step stays in the line (the step buttons read it) and the
         // button name follows, so the web marks the button and shows its note as in NTSC
         if (integerIsPceProfile() && (rto->integer1080Centered == 3 || rto->integer1080Centered == 4)) {
             const size_t n = strlen(width);
-            snprintf(width + n, sizeof(width) - n, " | %s", rto->integer1080Centered == 3 ? "320 px whole" : "352 px whole");
+            snprintf_P(width + n, sizeof(width) - n, PSTR(" | %s"), rto->integer1080Centered == 3 ? "320 px whole" : "352 px whole");
         }
     }
     // (after v107z) the Dreamcast's own modes: no size steps and no 256 / 320, the signal instead; in 1080p 480i its shape
     const uint8_t dcs = dcSignal();
     if (rto->dcVgaActive) {
-        snprintf(width, sizeof(width), " | dc vga");
+        snprintf_P(width, sizeof(width), PSTR(" | dc vga"));
     } else if (anyMode && dcs >= 1 && dcs <= 4) {
         static const char *dcName[5] = {"", "dc 240p", "dc 288p", "dc 480i", "dc 576i"};
-        snprintf(width, sizeof(width), " | %s", dcName[dcs]);
+        snprintf_P(width, sizeof(width), PSTR(" | %s"), dcName[dcs]);
         if (rto->integer1080Active && (dcs == 3 || dcs == 4))
             aspect = uopt->integer1080Wide ? " | 4:3" : " | 16:9";
     } else if (anyMode && !(rto->presetID == 0x13 || rto->presetID == 0x15)) {
         const bool wide = rto->integer1080Active ? (uopt->integer1080Wide != 0) : (uopt->integer720 == 4 && uopt->integer720Fill != 0);
         // (after v124d) 3 / 4: the PC Engine's whole-pixel 320 / 352 px ("320 px" stays the CRT / Mega Drive 320 button)
-        snprintf(width, sizeof(width), " | %s", wide ? "wide" : (rto->integer1080Centered == 2 ? "256 px" : rto->integer1080Centered == 3 ? "320 px whole" : rto->integer1080Centered == 4 ? "352 px whole" : rto->integer1080Centered == 5 ? "CRT 352" : "320 px"));
+        snprintf_P(width, sizeof(width), PSTR(" | %s"), wide ? "wide" : (rto->integer1080Centered == 2 ? "256 px" : rto->integer1080Centered == 3 ? "320 px whole" : rto->integer1080Centered == 4 ? "352 px whole" : rto->integer1080Centered == 5 ? "CRT 352" : "320 px"));
     }
     // (after v140f) the GameCube has no width or size-step buttons, so its status line carries no «320 px» / «CRT» / «step n/m»
     if (settingsProfile() == CONSOLE_PROFILE_GAMECUBE)
@@ -373,21 +379,21 @@ static void sendStatusBar(float sfr, float ofr)
     // Only the 320 px grid is measured; the 352 px one will be named here when it exists.
     if (anyMode && settingsProfile() == CONSOLE_PROFILE_SATURN &&
         (rto->presetID == 0x13 || rto->presetID == 0x15 || rto->presetID == 0x03 || rto->presetID == 0x05))
-        snprintf(width, sizeof(width), rto->integer1080Centered == 4 ? " | 352 px whole" : " | 320 px whole"); // (after v144) its buttons
+        snprintf_P(width, sizeof(width), PSTR(" | %s px whole"), rto->integer1080Centered == 4 ? "352" : "320"); // (after v144) its buttons
     // (after v146b) and its high resolution, so it is clear that what is adjusted now is kept for 480i / 576i
     if (anyMode && settingsProfile() == CONSOLE_PROFILE_SATURN && interlacedNow()) {
         const size_t n = strlen(width);
-        snprintf(width + n, sizeof(width) - n, (rto->presetID == 0x13 || rto->presetID == 0x15) ? " | 576i" : " | 480i");
+        snprintf_P(width + n, sizeof(width) - n, PSTR(" | %s"), (rto->presetID == 0x13 || rto->presetID == 0x15) ? "576i" : "480i");
     }
 
     // (after v111d) built straight after the 0x1e marker and sent from here: SerialMirror::sendStatus copied it into a
     // second buffer of 820 bytes just to put the marker in front
     line[0] = '\x1e';
-    int len = snprintf(line + 1, sizeof(line) - 1,
-        "IN %.4fHz | OUT %.4fHz | dev %+.4f%s%s%s\n"
+    int len = snprintf_P(line + 1, sizeof(line) - 1,
+        PSTR("IN %.4fHz | OUT %.4fHz | dev %+.4f%s%s%s\n"
         "detected %s%s%s\n"
         "%s%s%s%s\n"
-        "mem %u %u sl %u fh %u w %d %u %u %u fw %s\n", // (after v155i) fw: the firmware's own version, for the diagnostics
+        "mem %u %u sl %u fh %u w %d %u %u %u fw %s\n"), // (after v155i) fw: the firmware's own version, for the diagnostics
         sfr, ofr, ofr - sfr, tol, wat, stats,
         guess[0] ? guess : (profileByHand ? "" : "not yet"), (prof[0] && (guess[0] || !profileByHand)) ? " | " : "", prof, // (after v142) «not yet» needs the separator too
         mode[0] ? mode : "stock preset", aspect, width,
@@ -416,7 +422,7 @@ static void sendStatusBar(float sfr, float ofr)
     if (dcs) {
         const size_t used = strlen(vals);
         if (used + 8 < valsRoom)
-            snprintf(vals + used, valsRoom - used, " dc=%u", (unsigned)dcs);
+            snprintf_P(vals + used, valsRoom - used, PSTR(" dc=%u"), (unsigned)dcs);
     }
     // (after v155i) THE CUT NOTICE, at no cost: if the data line filled the whole room, something did not fit and the tail was cut by
     // snprintf without a word. In that case, and only then, the last six characters are OVERWRITTEN with " cut=1": no extra byte, no
@@ -435,15 +441,17 @@ static void sendStatusBar(float sfr, float ofr)
     static uint8_t lastClients = 0;
     const uint8_t clients = (uint8_t)webSocket.connectedClients();
     const bool sendVals = valsHash != lastValsHash || clients != lastClients || millis() - lastValsSent > 15000;
-    if (sendVals) {
-        lastValsHash = valsHash;
-        lastValsSent = millis();
-        lastClients = clients;
-    } else {
-        vals[0] = 0; // the four lines only
+    // (after v156c) the data line counts as sent ONLY when it was: with the memory low the bar was skipped but the line was already
+    // noted as delivered, so the page kept its old values for up to 15 s more. And the line stays whole in the buffer (only its
+    // length is cut for the socket), because /status serves this same buffer and was handing out a bar without its data
+    if (ESP.getFreeHeap() >= 10500) { // (after v111e) the bar's margin, see SerialMirror.cpp
+        webSocket.broadcastTXT((uint8_t *)line, sendVals ? strlen(line) : (size_t)(vals - line));
+        if (sendVals) {
+            lastValsHash = valsHash;
+            lastValsSent = millis();
+            lastClients = clients;
+        }
     }
-    if (ESP.getFreeHeap() >= 10500) // (after v111e) the bar's margin, see SerialMirror.cpp
-        webSocket.broadcastTXT((uint8_t *)line, strlen(line));
     statusBarLine = line; // (after v148zo) kept for /status, which serves the same bar over HTTP (see statusBarText)
 }
 
@@ -451,6 +459,7 @@ static void sendStatusBar(float sfr, float ofr)
 // asynchronous and answers even while the loop is busy, which is what used to look like a lost connection
 const char *statusBarText()
 {
+    statusHttpAt = millis() | 1; // (after v156c) somebody is reading the bar over HTTP: statusBarTick() keeps it fresh for them
     return statusBarLine ? statusBarLine + 1 : ""; // without the 0x1e marker
 }
 
@@ -590,7 +599,9 @@ void statusBarTick()
     // never came in. Measuring the field rate is not free (a few frames timed on the test bus, which the frame time lock
     // also uses), so without a page it is measured only while the source has not been identified yet: once per new
     // source, as soon as the picture is steady. With a page open it runs for the bar (see the 3 s turns above).
-    const bool web = (webSocket.connectedClients() != 0);
+    // (after v156c) a page that reads the bar over HTTP counts as open: without a socket the bar was no longer built and /status
+    // kept giving the last one, stopped in time
+    const bool web = (webSocket.connectedClients() != 0) || (statusHttpAt != 0 && millis() - statusHttpAt < 5000);
     if (!web && rto->consoleDetectIsFresh) {
         return;
     }

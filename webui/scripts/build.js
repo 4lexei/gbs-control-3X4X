@@ -37,23 +37,40 @@ const css = cssText
   .replace("${oswald}", oswald)
   .replace("${material}", material);
 
-const manifest = fs
-  .readFileSync("./../src/manifest.json", "utf-8")
-  .replace(/\$\{icon1024\}/g, `data:image/png;base64,${icon1024}`);
+const manifest = JSON.stringify(JSON.parse(fs.readFileSync("./../src/manifest.json", "utf-8"))); // its icons are filled in by the page (setManifest)
+
+// (after v156d) comments, indentation and long local names are taken out of the page that goes in the firmware (they were a third of
+// it); the files in src stay as they are. If the tools are not installed ("npm install" in webui) the page is built whole, as before.
+const minify = async () => {
+  let tools;
+  try {
+    tools = { terser: require("terser"), CleanCSS: require("clean-css"), html: require("html-minifier-terser") };
+  } catch (e) {
+    console.log("minifiers not installed: page built without shrinking it");
+    return { page: html, style: css, script: js };
+  }
+  // top level names stay (the page may call them); only the local ones are shortened
+  const script = (await tools.terser.minify(js, { ecma: 2015, compress: { passes: 2 }, mangle: true, format: { comments: false, ascii_only: false } })).code;
+  const out = new tools.CleanCSS({ level: 1 }).minify(css);
+  if (out.errors.length || out.warnings.length) throw new Error(out.errors.concat(out.warnings).join("\n"));
+  const page = await tools.html.minify(html, { removeComments: true, collapseWhitespace: true, conservativeCollapse: true });
+  return { page, style: out.styles, script };
+};
 
 const OUT = LANG === "es" ? "webui" : `webui_${LANG}`; // webui.html / webui_en.html
+minify().then(({ page, style, script }) => {
 fs.writeFileSync(
   `./../build/${OUT}.html`,
-  html
-    .replace("${styles}", css)
-    .replace("${js}", () => js) // a function, so a "$" in the script is never read as a pattern
+  page
+    .replace("${styles}", () => style)
+    .replace("${js}", () => script) // a function, so a "$" in the script is never read as a pattern
     .replace("${favicon}", `data:image/png;base64,${favicon}`)
-    .replace(
-      "${manifest}",
-      `data:application/json;base64,${Buffer.from(manifest).toString("base64")}`
-    )
+    .replace("${manifest}", encodeURIComponent(manifest))
     .replace("${icon1024}", `data:image/png;base64,${icon1024}`),
   "utf8"
 );
-
 console.log(`${OUT}.html GENERATED in webui/build/ (language: ${LANG})`);
+}).catch((e) => {
+  console.error(e);
+  process.exit(1);
+});

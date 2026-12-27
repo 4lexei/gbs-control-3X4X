@@ -9,6 +9,6 @@
 // A new version changes this line together with the rest of the relabel (sed of the previous label over src and webui/src).
 // The log prefixes "[3x4x-vNNN]" are still literal text in many places: they could take this macro one day, so that the relabel
 // touches only this file
-#define X3X4X_VERSION "3x4x-v155l"
+#define X3X4X_VERSION "3x4x-v156e"
 
 #endif

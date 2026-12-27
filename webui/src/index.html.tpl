@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <title>GBS-Control</title>
-    <link rel="manifest" href="${manifest}" />
+    <link rel="manifest" data-manifest="${manifest}" />
     <style>
       ${styles}
     </style>
@@ -141,7 +141,6 @@
                 <button gbs-message="89" gbs-message-type="img" gbs-click="normal" class="gbs-chip" id="workMid352" hidden><span>352 px</span><small>píxel cuadrado</small></button>
                 <button gbs-message="(" gbs-message-type="user" gbs-click="normal" class="gbs-chip" data-step="1"><span>CRT</span><small>aspecto de TV</small></button>
                 <button gbs-message="46" gbs-message-type="img" gbs-click="normal" class="gbs-chip" data-step="2"><span>ancho</span><small>experimental</small></button>
-                <button gbs-message="47" gbs-message-type="img" gbs-click="normal" class="gbs-chip" data-step="3"><span>llenar</span><small>experimental</small></button>
               </div>
               <!-- (after v107r) the text: the edge is kept in every mode, not only with 240 -->
               <div class="gbs-note" id="workEdgeNote" hidden><span class="gbs-note__ico">&#9650;</span><span>Ajusta el borde para corregirlo si se come parte del juego o úsalo para tapar basura (menú AJUSTE). Se guardará automáticamente.</span></div>
@@ -184,7 +183,7 @@
                 <!-- (after v140c) the GameCube out of «Otras consolas» too: it has its own modes now -->
                 <button gbs-message="72" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat" data-prof="GameCube">GameCube</button>
               </div>
-              <button type="button" class="gbs-cons-more" id="workConsoleMore">Otras consolas ▸</button>
+              <button type="button" class="gbs-cons-more" id="workConsoleMore">Otras consolas (perfiles genéricos sin medir) ▸</button>
               <div class="gbs-grid3 gbs-cons-others" id="workConsoleOthers" hidden>
                 <button gbs-message="60" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="PlayStation">PlayStation</button>
                 <button gbs-message="62" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Nintendo 64">Nintendo 64</button>
@@ -200,7 +199,7 @@
                 <!-- (after v108e) for whoever does not see the console and does not know what to choose -->
                 <button gbs-message="75" gbs-message-type="img" gbs-click="normal" class="gbs-chip gbs-chip--flat gbs-cons-chip" data-prof="Others">Otras</button>
               </div>
-              <div class="gbs-card__desc gbs-col__desc gbs-cons__desc" id="workConsoleDesc">Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware sólo está probado con: PC-Engine, Mega Drive, Dreamcast, Super Nintendo y GameCube. El resto de perfiles son genéricos.</div>
+              <div class="gbs-card__desc gbs-col__desc gbs-cons__desc" id="workConsoleDesc">Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware está probado y medido con unos pocos.</div>
             </div>
             <div class="gbs-card" id="workSlot">
               <div class="gbs-card__label">Presets personales</div>
@@ -288,7 +287,6 @@
             <!-- (after v107q) always visible, right under the pad (first moved to the top, then here: whoever plays with the pad sees it) -->
             <div class="gbs-note gbs-adj__edgesaved"><span class="gbs-note__ico">&#9650;</span><span>El borde y la posición quedarán guardados automáticamente para el modo y perfil de esta consola.</span></div>
             <div class="gbs-note gbs-adj__edgesaved"><span class="gbs-note__ico">&#9650;</span><span>Si escalas la imagen, te corresponde guardar a ti los cambios en un preset personal (menú MODO).</span></div>
-            <div class="gbs-note gbs-adj__edgesaved"><span class="gbs-note__ico">&#9650;</span><span>Los cambios anteriores pueden ocasionar conflictos y glitches. No es fácil obtener una buena imagen, reajustar la RAM podría ayudar.</span></div>
             <div class="gbs-adj__remind gbs-adj__info">Ajuste fino: mover y escalar avanzan con el paso más pequeño posible. Más toques, pero colocación exacta.</div>
             <div class="gbs-card gbs-adj__mem">
               <div class="gbs-card__label">Memoria <span class="gbs-card__label-note">(sólo si ves glitches)</span></div>
@@ -490,6 +488,7 @@
               <div class="gbs-grid3 gbs-grid3--2">
                 <button class="gbs-chip gbs-chip--flat gbs-col-export">exportar</button>
                 <button class="gbs-chip gbs-chip--flat gbs-col-import">importar</button>
+                <button class="gbs-chip gbs-chip--flat gbs-col-export-all" style="grid-column: 1 / -1">exportar todos (zip)</button>
               </div>
             </div>
           </div>
@@ -530,10 +529,16 @@
               <li>Mientras hay un estado guardado en uso, la recuperación ya no sobrescribe el pulse ignore ni el coast, que era lo que lo estropeaba en cada intento.</li>
               <li>El estado guardado se vuelve a escribir tras cada carga de preset, y «cargar sync» lo escribe de nuevo en cualquier momento. Contiene el nivel SOG, el coast y si quedó sin fijar, el pulse ignore y la fase: lo que necesita una fuente débil o problemática y lo que el vigilante tendría que volver a buscar desde cero.</li>
               <li hidden>La receta ODV escribe el estado que se midió funcionando con la PC Engine a través de un transcodificador ODV (nivel SOG 14, coast 16/256 sin fijar, pulse ignore 51), como punto de partida en vez de nada. No es una garantía: captúralo si la imagen sale bien.</li>
+              <li>Uso ODV-II con esta consola: viene apagado en todas. Solo con él encendido, el vigilante escribe una receta o el estado guardado cuando la sincronía salta muchas veces seguidas (4 pérdidas en 15 s). Se recuerda por consola. Con una consola con salida RGB (Saturn, Mega Drive, SNES, Dreamcast) déjalo apagado.</li>
               <li>Ignorar pulsos falsos (experimental): para consolas conectadas a través de un transcodificador (ODV y similares) que no enganchan. El GBS deja de hacer caso a los pulsos de sincronía falsos que mete el transcodificador. No cambia nada más; apágalo si no lo necesitas.</li>
               <li hidden>Receta ODV 60 Hz: para juegos de PC-Engine a 60,05 Hz, como Bonk u Out Run, que no enganchan con la receta normal.</li>
               <li>Info de sync escribe el estado actual de la sincronía en el log, para comparar ajustes mientras los pruebas.</li>
             </ul>
+            <!-- (after v148u) ODV-II with this console: off from the factory, one switch per console -->
+            <!-- (after v148zp) as a switch, like the ones of the picture filters -->
+            <button gbs-message="117" gbs-message-type="img" gbs-click="normal" class="gbs-sw" id="syncOdv">
+              <span class="gbs-sw__lab"><span>Reparar ODV-II</span><small>Actívalo si tu ODV-II da saltos para usar una sincronía compatible con el GBS.</small></span><span class="gbs-sw__knob"></span>
+            </button>
             <div class="gbs-flex gbs-margin__bottom--16">
               <button
                 gbs-message="23"
@@ -553,6 +558,16 @@
                 <div class="gbs-icon">info</div>
                 <div>info de sync</div>
               </button>
+            </div>
+            <div class="gbs-step">
+              <div class="gbs-step__lab"><span>Coast de entrada</span><b class="gbs-step__val" id="cPre">—</b><small>la ventana en la que el chip deja de mirar la sincronía. Junto con el nivel SOG es la pareja con la que se doman estas fuentes: la receta escribe 9, y los ajustes que publican otros aparatos para la PC-Engine usan 4. Captúralo con «capturar sync» cuando des con el bueno</small></div>
+              <button gbs-message="154" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+              <button gbs-message="155" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
+            </div>
+            <div class="gbs-step">
+              <div class="gbs-step__lab"><span>Coast de salida</span><b class="gbs-step__val" id="cPos">—</b></div>
+              <button gbs-message="156" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+              <button gbs-message="157" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
             </div>
             <div class="gbs-flex gbs-margin__bottom--16">
               <button
@@ -686,19 +701,6 @@
               >
                 <div class="gbs-icon">filter_alt</div>
                 <div>ignorar pulsos falsos</div>
-              </button>
-            </div>
-            <div class="gbs-flex">
-              <!-- (after v127i) force the NTSC presets with a PAL 50 Hz input -->
-              <button
-                gbs-message="97"
-                gbs-message-type="img"
-                gbs-click="normal"
-                gbs-toggle-switch="palForce60"
-                class="gbs-button gbs-button__control gbs-button__secondary"
-              >
-                <div class="gbs-icon">hd</div>
-                <div>forzar perfiles NTSC</div>
               </button>
             </div>
           </fieldset>
@@ -1255,8 +1257,9 @@
               </button>
             </div>
             <!-- (after v111b) the clocks, typed or nudged live -->
-            <div class="gbs-regtest">
-              <div class="gbs-regtest__title">Relojes</div>
+            <!-- (after v148zq) each Developer group as a fieldset with its legend, like the Sync and Frequencies blocks -->
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">schedule</div><div>Relojes</div></legend>
               <ul class="gbs-help">
                 <li>Reloj del ADC (PLLAD_MD): cuántas muestras toma el chip por línea de la consola. Es el «PLL divider++» de arriba, pero con la cifra exacta. Cambia en vivo; al cargar un preset vuelve a su valor. Ojo: ciertos valores cortan el wifi (me pasó con 1784 en la Mega Drive PAL).</li>
                 <li>Reloj de salida (Si5351): el que marca los Hz de salida. Útil para mirar y probar; el ajuste de frecuencia de salida y FrameTime Lock lo pueden volver a mover.</li>
@@ -1288,10 +1291,10 @@
                 <!-- (after v120c) 2026-11-21: a way back to the values the firmware carries -->
                 <button gbs-message="87" gbs-message-type="img" gbs-click="normal" class="gbs-button gbs-clk__btn">Memoria de fábrica</button>
               </div>
-            </div>
+            </fieldset>
             <!-- (after v111) try the chip registers nobody used yet (deinterlacer and output fields) -->
-            <div class="gbs-regtest">
-              <div class="gbs-regtest__title">Registros por probar</div>
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">tune</div><div>Registros por probar</div></legend>
               <ul class="gbs-help">
                 <li>Registros del chip que el firmware no usaba: los del desentrelazador (MADPT), uno de los campos de salida (VDS_HALF_EN), para una fuente entrelazada (480i / 576i); los de la reducción de ruido (VDS_NR), para el ruido del vídeo compuesto; y los de la nitidez fina (VDS_PK_HL / HB / HH).</li>
                 <li>Los botones de grupo saltan al primer registro de cada grupo; «Anterior» y «Siguiente» eligen el registro; «−» y «+» cambian su valor. Nada se guarda: al cargar un preset vuelven a su valor.</li>
@@ -1309,7 +1312,92 @@
                 <button gbs-message="78" gbs-message-type="img" gbs-click="normal" class="gbs-button"><div class="gbs-icon">add</div><div>+</div></button>
                 <button gbs-message="80" gbs-message-type="img" gbs-click="normal" class="gbs-button gbs-button__secondary"><div class="gbs-icon">undo</div><div>Deshacer todo</div></button>
               </div>
-            </div>
+            </fieldset>
+            <!-- (after v153o) the phase of the sync processor by hand, to tell a failure that comes and goes with it -->
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">tune</div><div>Fase del sync</div></legend>
+              <ul class="gbs-help">
+                <li>El chip elige esta fase solo, cada vez que engancha la señal, y no se veía en ningún sitio. Aquí se ve y se puede mover paso a paso (de 0 a 31) para comprobar si una imagen con fallos depende de ella. Nada se guarda: al volver a enganchar o al cargar un preset vuelve la automática.</li>
+              </ul>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Fase del sync</span><b class="gbs-step__val" id="sPhase">—</b></div>
+                <button gbs-message="158" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="159" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
+              </div>
+            </fieldset>
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">auto_fix_high</div><div>Peaking por bandas</div></legend>
+              <ul class="gbs-help">
+                <li>El realce del chip está partido en cinco bandas, y cada una tiene tres valores: ganancia (cuánto refuerza), núcleo (por debajo de ese nivel no refuerza, que es lo que deja fuera el ruido) y límite (cuánto puede desbordar el refuerzo, que es lo que marca o evita el halo). Los controles de Imagen solo mueven la ganancia de LB y LH, como siempre; aquí se prueba cada valor por separado. Nada se guarda: al cargar un modo vuelven los valores del preset.</li>
+              </ul>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Peaking vertical</span><b class="gbs-step__val" id="pkVert">—</b><small>los presets lo dejan puenteado; sin él las bandas HL, HB y HH no hacen nada</small></div>
+                <button gbs-message="134" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Búfer de línea del peaking</span><b class="gbs-step__val" id="pkBuf">—</b><small>también puenteado de fábrica; lo necesita el camino vertical</small></div>
+                <button gbs-message="135" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Banda</span><b class="gbs-step__val" id="pkBand">—</b></div>
+                <button gbs-message="127" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Ganancia</span><b class="gbs-step__val" id="pkGain">—</b><small>0 a 63</small></div>
+                <button gbs-message="128" gbs-message-type="img" gbs-click="repeat" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="129" gbs-message-type="img" gbs-click="repeat" class="gbs-step__b">+</button>
+              </div>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Núcleo</span><b class="gbs-step__val" id="pkCore">—</b><small>0 a 7</small></div>
+                <button gbs-message="130" gbs-message-type="img" gbs-click="repeat" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="131" gbs-message-type="img" gbs-click="repeat" class="gbs-step__b">+</button>
+              </div>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Límite</span><b class="gbs-step__val" id="pkLimit">—</b><small>0 a 31</small></div>
+                <button gbs-message="132" gbs-message-type="img" gbs-click="repeat" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="133" gbs-message-type="img" gbs-click="repeat" class="gbs-step__b">+</button>
+              </div>
+              <div class="gbs-adv">
+                <div class="gbs-adv__title">Scanlines avanzado</div>
+                <div class="gbs-adv__note">Lo que ajustes aquí se guarda y se mantiene al reiniciar y al cambiar de consola. Si quieres volver a los valores de siempre, pulsa «Restablecer». Solo se ve con las scanlines encendidas.</div>
+                <div class="gbs-adv__group">Brillo</div>
+                <div class="gbs-adv__row gbs-adv__row--tog" id="sxRow0">
+                  <div class="gbs-adv__lab"><span>Realce de brillo</span><small>compensa el brillo que quitan las scanlines; en ocasiones puede comerse colores claros</small></div>
+                  <button gbs-message="106" gbs-message-type="img" gbs-click="normal" class="gbs-adv__pill"><span id="sxWlev">—</span></button>
+                </div>
+                <div class="gbs-adv__row" id="sxRow1">
+                  <div class="gbs-adv__lab"><span>Fuerza del realce</span><small>de 0 a 255; de fábrica 8</small></div>
+                  <b class="gbs-adv__val" id="sxGain">—</b>
+                  <button gbs-message="107" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">&#8722;</button>
+                  <button gbs-message="108" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">+</button>
+                </div>
+                <div class="gbs-adv__row" id="sxRow2">
+                  <div class="gbs-adv__lab"><span>Nivel de blancos</span><small>de 0 a 255</small></div>
+                  <b class="gbs-adv__val" id="sxLevel">—</b>
+                  <button gbs-message="109" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">&#8722;</button>
+                  <button gbs-message="110" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">+</button>
+                </div>
+                <div class="gbs-adv__group">Filtro vertical</div>
+                <div class="gbs-adv__row gbs-adv__row--tog" id="sxRow4">
+                  <div class="gbs-adv__lab"><span>Filtro VIIR</span><small>suaviza entre líneas</small></div>
+                  <button gbs-message="113" gbs-message-type="img" gbs-click="normal" class="gbs-adv__pill"><span id="sxViirByps">—</span></button>
+                </div>
+                <div class="gbs-adv__row" id="sxRow5">
+                  <div class="gbs-adv__lab"><span>Fuerza del VIIR</span><small>de 0 a 127; de fábrica 8</small></div>
+                  <b class="gbs-adv__val" id="sxViirCoef">—</b>
+                  <button gbs-message="114" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">&#8722;</button>
+                  <button gbs-message="115" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">+</button>
+                </div>
+                <div class="gbs-adv__group">Color</div>
+                <div class="gbs-adv__row" id="sxRow3">
+                  <div class="gbs-adv__lab"><span>Mezcla del color</span><small>de 0 a 127; de fábrica igual que la intensidad</small></div>
+                  <b class="gbs-adv__val" id="sxUv">—</b>
+                  <button gbs-message="111" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">&#8722;</button>
+                  <button gbs-message="112" gbs-message-type="img" gbs-click="normal" class="gbs-adv__btn">+</button>
+                </div>
+                <button gbs-message="116" gbs-message-type="img" gbs-click="normal" class="gbs-adv__reset">Restablecer valores de siempre</button>
+              </div>
+            </fieldset>
           </fieldset>
                   </div>
         </section>
@@ -1321,10 +1409,10 @@
               <div class="gbs-card__label">Scanlines</div>
                 <div class="gbs-adj__remind gbs-adj__info gbs-filt__note" id="slDolor" hidden>Scanlines no disponibles en este modo.</div>
                 <button gbs-message="7" gbs-message-type="user" gbs-click="normal" gbs-toggle="scanlines" class="gbs-sw" id="slSwitch">
-                  <span class="gbs-sw__lab"><span>Scanlines</span><small>solo con fuentes 240p o con 480i en Bob</small></span><span class="gbs-sw__knob"></span>
+                  <span class="gbs-sw__lab"><span>Scanlines</span><small>solo con fuentes 240p</small></span><span class="gbs-sw__knob"></span>
                 </button>
                 <div class="gbs-step" id="slRow">
-                  <div class="gbs-step__lab"><span>Intensidad</span><b class="gbs-step__val" id="slVal">—</b><small>0 es el valor mínimo, no las apaga</small></div>
+                  <div class="gbs-step__lab"><span>Intensidad</span><b class="gbs-step__val" id="slVal">—</b><small>1 es el valor mínimo, no las apaga</small></div>
                   <button gbs-message="G" gbs-message-type="user" gbs-click="normal" class="gbs-step__b">&#8722;</button>
                   <button gbs-message="K" gbs-message-type="user" gbs-click="normal" class="gbs-step__b">+</button>
                 </div>
@@ -1396,6 +1484,7 @@
               <div class="gbs-grid3 gbs-grid3--2">
                 <button class="gbs-chip gbs-chip--flat gbs-col-export">exportar</button>
                 <button class="gbs-chip gbs-chip--flat gbs-col-import">importar</button>
+                <button class="gbs-chip gbs-chip--flat gbs-col-export-all" style="grid-column: 1 / -1">exportar todos (zip)</button>
               </div>
             </div>
           </div>
@@ -1426,7 +1515,7 @@
             <div class="gbs-card">
               <div class="gbs-card__label">Actualizar firmware</div>
               <div class="gbs-card__desc gbs-col__desc">Elige el archivo firmware.bin del proyecto compilado (.pio/build/gbsc/firmware.bin) y pulsa subir. No apagues el GBS hasta que termine.</div>
-              <div class="gbs-sys__ver">Versión de la web: <b>3x4x-v147c</b></div>
+              <div class="gbs-sys__ver">Versión de la web: <b>3x4x-v156e</b></div>
               <label class="gbs-chip gbs-chip--flat gbs-sys__file"><span>elegir archivo</span><small gbs-update-filename>ninguno elegido</small><input type="file" accept=".bin" gbs-update-file /></label>
               <div class="gbs-sys__status" gbs-update-status></div>
               <div class="gbs-sys__bar" gbs-update-bar-wrap hidden><div gbs-update-bar></div></div>
@@ -1440,6 +1529,12 @@
                 <button class="gbs-chip gbs-chip--flat gbs-backup-button"><span>guardar copia</span><small gbs-progress gbs-progress-backup></small></button>
                 <button class="gbs-chip gbs-chip--flat gbs-sys__restore gbs-danger"><span>restaurar</span><small gbs-progress gbs-progress-restore></small><input type="file" class="gbs-backup-input" accept=".bin" /></button>
               </div>
+            </div>
+
+            <div class="gbs-card">
+              <div class="gbs-card__label">Volcado total</div>
+              <div class="gbs-card__desc gbs-col__desc">Descarga en un archivo de texto la RAM, los bordes y la posición de todos los modos de todas las consolas, con la lista de archivos y sus tamaños. Sirve para pasar todo lo que has ajustado de una vez.<br><br>No incluye los presets ni los perfiles de color y filtro, que tienen su propia exportación.</div>
+              <a class="gbs-chip gbs-chip--flat gbs-sys__wide" href="/dump/total" download="volcado-total-3x4x.txt"><span>descargar volcado total</span></a>
             </div>
 
             <div class="gbs-card">

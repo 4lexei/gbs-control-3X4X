@@ -176,8 +176,63 @@ const GBSControl = {
 /** websocket services */
 // (after v111c) the last data line received (the firmware leaves it out while it does not change) and the free memory
 let lastDataLine = "";
+let lastFullBar = ""; // (after v155j) the last bar with its four lines and the data line, for the short notices to sit on
 let lastFreeHeap = 0;
 let lastWifi = ""; // (after v144) Wi-Fi signal, drops and longest loop gap, for the diagnostics
+let lastFirmware = ""; // (after v155i) the firmware's own version, from the status line, for the diagnostics
+
+// (after v148zo) painting the bar lives here because two things feed it: the web socket and, when that is down, the /status
+// of the firmware. The HTTP server is asynchronous and answers while the loop is busy, which is when the socket used to die
+const paintStatusBar = (text: string) => {
+  const bar = document.getElementById("gbsStatusBar");
+  if (!bar || !text) return;
+  let raw = text;
+  // (after v155j) a short notice ("No signal / syncing...", "Measuring...") is not a bar: it used to wipe the page (no mode, no profile, no buttons).
+  // Now the last full bar stays with the notice in its first line, and the switches that come with the notice (odv, hpf) are updated in it
+  if (!/^mem /m.test(raw) && /^(No signal|Measuring)/.test(raw) && lastFullBar) {
+    let rest = lastFullBar.split("\n").slice(1).join("\n");
+    ["odv", "hpf"].forEach((k) => {
+      const m = new RegExp(`\\b${k}=(\\d)`).exec(raw);
+      if (m) rest = rest.replace(new RegExp(`\\b${k}=\\d`), `${k}=${m[1]}`);
+    });
+    lastFullBar = `${raw.split("\n")[0]}\n${rest}`;
+    raw = lastFullBar;
+  }
+  // (after v111c) the firmware sends the data line ("v ...") only when it changed: keep the last one
+  const dataLine = /^v .*$/m.exec(raw);
+  if (dataLine) lastDataLine = dataLine[0];
+  else if (lastDataLine) raw = `${raw.replace(/\n$/, "")}\n${lastDataLine}`;
+  const fh = /^mem .* fh (\d+)/m.exec(raw);
+  if (fh) lastFreeHeap = parseInt(fh[1], 10);
+  const wf = /^mem .* w (-?\d+) (\d+) (\d+) (\d+)/m.exec(raw); // (after v144)
+  const fw = /^mem .* fw (\S+)/m.exec(raw); // (after v155i)
+  if (fw) lastFirmware = fw[1];
+  if (/^mem /m.test(raw)) lastFullBar = raw; // (after v155j)
+  if (wf) lastWifi = `señal ${wf[1]} dBm | cortes ${wf[2]} (último motivo ${wf[3]}) | bucle máx ${wf[4]} ms`;
+  markActiveModes(raw); // v107e: the old buttons read the English text, before it is translated for the screen
+  updateWorkScreen(raw);
+};
+
+// (after v148zo) while the socket is down the bar is asked for over HTTP once a second. Only when this fails too is there
+// really no board, and only then does the warning go up: a busy loop is no longer shown as a lost connection
+// (after v156c) and also when the socket is up but the bar has stopped coming. With 6 to 10.5 KB free the firmware still sends its
+// 7-byte ping but not the bar nor the log, so the socket looked alive and the page stayed frozen on its last text
+let httpStatusFails = 0;
+let lastBarAt = 0;
+const BAR_SILENCE_MS = 5000;
+const pollStatusOverHttp = () => {
+  if (GBSControl.isWsActive && Date.now() - lastBarAt < BAR_SILENCE_MS) return;
+  fetch("/status", { cache: "no-store" })
+    .then((r) => (r.ok ? r.text() : Promise.reject(r.status)))
+    .then((text) => {
+      httpStatusFails = 0;
+      displayWifiWarning(false);
+      paintStatusBar(text);
+    })
+    .catch(() => {
+      if (++httpStatusFails >= 3 && !GBSControl.isWsActive) displayWifiWarning(true);
+    });
+};
 
 const checkWebSocketServer = () => {
   if (!GBSControl.isWsActive) {
@@ -212,7 +267,8 @@ const timeOutWs = () => {
   }
 
   GBSControl.isWsActive = false;
-  displayWifiWarning(true);
+  httpStatusFails = 0; // (after v148zo) the warning is now decided by pollStatusOverHttp, not by the socket falling
+  pollStatusOverHttp();
 };
 
 const updateFtlMethodRowsVisibility = (ftlOn: boolean) => {
@@ -268,20 +324,8 @@ const createWebSocket = () => {
     ] = message.data;
 
     if (messageDataAt0 === "\x1e") {
-      const bar = document.getElementById("gbsStatusBar");
-      if (bar) {
-        let raw = message.data.substring(1);
-        // (after v111c) the firmware sends the data line ("v ...") only when it changed: keep the last one
-        const dataLine = /^v .*$/m.exec(raw);
-        if (dataLine) lastDataLine = dataLine[0];
-        else if (lastDataLine) raw = `${raw.replace(/\n$/, "")}\n${lastDataLine}`;
-        const fh = /^mem .* fh (\d+)/m.exec(raw);
-        if (fh) lastFreeHeap = parseInt(fh[1], 10);
-        const wf = /^mem .* w (-?\d+) (\d+) (\d+) (\d+)/m.exec(raw); // (after v144)
-        if (wf) lastWifi = `señal ${wf[1]} dBm | cortes ${wf[2]} (último motivo ${wf[3]}) | bucle máx ${wf[4]} ms`;
-        markActiveModes(raw); // v107e: the old buttons read the English text, before it is translated for the screen
-        updateWorkScreen(raw);
-      }
+      lastBarAt = Date.now();
+      paintStatusBar(message.data.substring(1));
       return;
     }
     if (messageDataAt0 != "#") {
@@ -306,6 +350,10 @@ const createWebSocket = () => {
       GBSControl.ui.presetButtonList.forEach(
         toggleButtonActive(activePresetButton)
       );
+      // (after v148ze) a Rama preset used to turn off the console lit at the top. (after v153c) IT DOES NOT: the chosen
+      // profile lights up always, with one of Rama's resolutions and with ours, because otherwise the only way of knowing
+      // which profile is in use next to a stock preset was the log
+      ramaPresetOn = activePresetButton !== "none" && activePresetButton !== "buttonLoadCustomPreset";
 
       const slotId = "slot-" + messageDataAt2;
       const activeSlotButton = document.querySelector(
@@ -459,6 +507,7 @@ const checkReadyState = () => {
 
 const createIntervalChecks = () => {
   GBSControl.wsCheckTimer = setInterval(checkWebSocketServer, 500);
+  setInterval(pollStatusOverHttp, 1000); // (after v148zo) the HTTP fallback for the bar; it returns at once if the socket is up
   GBSControl.updateTerminalTimer = setInterval(updateTerminal, 50);
 };
 
@@ -797,6 +846,7 @@ const setButtonActive = (message: string, type: string, on: boolean) => {
 };
 
 let ourModeOn = false; // (after v107v) one of our modes is on screen (see markActiveModes)
+let ramaPresetOn = false; // (after v148ze) one of Rama's original presets is lit. (after v153c) it no longer turns off the console profile at the top
 const markActiveModes = (text: string) => {
   // v90: the status bar is three lines now, so split on the newlines as well as on the pipes, or the last field of one line
   // and the first of the next arrive glued together and nothing matches.
@@ -1310,11 +1360,11 @@ const WORK_DESC: Record<string, [string, string]> = {
   "1080p x4 4:3": ["", ""],
   // (after v123e) the PC Engine's 1080p x5 «4:3»
   "1080p x5 4:3": ["Se ven 216 de las 224 líneas. En CRT desborda un poco por los lados.", ""],
-  "1080p x5":     ["Se ven 216 de las 224 líneas: faltan 4 arriba y 4 abajo, que en muchos juegos apenas se notan.", ""],
+  "1080p x5":     ["Se ven 216 de las 224 líneas habituales, en muchos juegos apenas se nota.", ""],
 };
 // v107n: with any console other than the SNES the Super Game Boy means nothing, so x4 and x5 have their own sentence
 const WORK_DESC_OTHER: Record<string, [string, string]> = {
-  "720p x4 16:9": ["Recomendado para juegos con ventanas pequeñas. Se ven 180 de las 224 líneas habituales.", ""],
+  "720p x4 16:9": ["Se ven 180 de las 224 líneas habituales, sólo recomendado para ventanas pequeñas.", ""],
   "720p x5 16:9": ["Experimental. Recomendado para juegos con ventanas muy pequeñas. Se ven 144 de las 224 líneas.", ""],
 };
 // v107n: the Líneas row (the texts). 1 is 240 with the Mega Drive and 239 with the SNES.
@@ -1367,15 +1417,15 @@ const WORK_WIDTH_SNES256 = "Píxel cuadrado en juegos de 256px, aunque nunca los
 // (after v121) 2026-11-21: the 256 px button is square pixel, but that is not the shape anyone
 // played the PC Engine in, nor the one its art was drawn for. Shown in every mode, 4:3 and 16:9 alike.
 const WORK_WIDTH_PCE256 = "Píxel cuadrado en juegos de 256px, aunque nunca los jugamos tan estrechos. Quizá prefieras el modo CRT.";
-const WORK_WIDTH_PCECRT = "Proporción similar a la que jugábamos a PCE en tele de tubo. Píxel no cuadrado.";
+const WORK_WIDTH_PCECRT = "Proporción similar a una tele de tubo. Vuelve a pulsar CRT para juegos con 'dot clock' de 7Mhz como Mr. Heli, R-Type, Zero Wing...";
+// (after v153f) the second stop of the CRT cycle: the same width of screen, sampled with the console's 7.16 MHz dot clock
+const WORK_WIDTH_PCECRT352 = "Proporción similar a una tele de tubo para juegos con 'dot clock' de 7Mhz como Mr. Heli, R-Type, Zero Wing... Pulsa de nuevo CRT para regresar al modo anterior.";
 const WORK_WIDTH_MD320 = "Píxel cuadrado en juegos 320px de MD.";
-// (after v130d) the PC Engine's 320 / 352 px buttons: their sentence is the description of the width, like every other button's
+// (after v130d) the PC Engine's 320 / 352 px button: its sentence is the description of the width, like every other button's
 // (it was a yellow notice before)
-const WORK_WIDTH_PCE320 = "Píxel cuadrado en juegos de 320px, aunque nunca los jugamos tan anchos. Quizá prefieras el modo CRT.";
-const WORK_WIDTH_PCE352 = "Píxel cuadrado en juegos de 352px como R-Type, aunque nunca los jugamos tan anchos. Quizá prefieras el modo CRT.";
-const WORK_WIDTH_SAT320 = "Píxel cuadrado en juegos de 320 px."; // (after v145b) the Saturn's width buttons
-const WORK_WIDTH_SAT352 = "Píxel cuadrado en juegos de 352 px.";
-const WORK_WIDTH_PCE352_43 = "En el modo 720p 4:3 con píxel cuadrado no caben los juegos a 352, se pierden píxeles por los laterales. Nunca se jugaron con estas proporciones, usa el botón CRT.";
+const WORK_WIDTH_PCE_SQUARE = "Píxel cuadrado en juegos de 320/352px. Nunca se jugaron tan anchos, se recomienda el modo CRT.";
+const WORK_WIDTH_SAT320 = "Píxel cuadrado en juegos de 320 px. Elige este modo para juegos de 640 píxeles (como Virtua Fighter 2) en consola NTSC."; // (after v145b) the Saturn's width buttons
+const WORK_WIDTH_SAT352 = "Píxel cuadrado en juegos de 352 px. Elige este modo para juegos de 704 píxeles (como Virtua Fighter 2) en consola PAL.";
 // the width, by size step: 0 square (256 px), 1 CRT (320 px), 2 wide, 3 fill
 const WORK_WIDTH: string[] = [
   "Píxeles enteros.", // (after v127f) «y del mismo tamaño» was redundant
@@ -1444,7 +1494,7 @@ const barProfile = (text: string): { auto: boolean; name: string } | null => {
   const m = /profile (auto )?([^|\n]+)/.exec(text || "");
   return m ? { auto: !!m[1], name: m[2].trim() } : null;
 };
-const CONSOLE_DESC = "Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware sólo está probado con: PC-Engine, Mega Drive, Dreamcast, Super Nintendo y GameCube. El resto de perfiles son genéricos.";
+const CONSOLE_DESC = "Elige el sistema en uso para mostrar la mejor imagen posible. Actualmente el firmware está probado y medido con unos pocos.";
 // (after v107v) 2026-11-14 the profiles without measurements
 const CONSOLE_DESC_EMPTY = "Perfil sin mediciones, de momento sólo guarda el color, filtros, bordes y estados del último uso. Si sabes calcular el píxel cuadrado para este sistema, ponte en contacto con Alexei. Facilitar tus mediciones y la huella de tu sistema, ayudará a incluirlo en el próximo firmware.";
 
@@ -1499,7 +1549,7 @@ const REGTEST_NAMES = [
   // (after v127d) the scaler's interpolators
   "VDS_1ST_INT_BYPS", "VDS_2ND_INT_BYPS",
 ];
-const STEP_LABEL: Record<string, string> = { square: "256 px", wide: "ancho", fill: "llenar" };
+const STEP_LABEL: Record<string, string> = { square: "256 px", wide: "ancho" }; // (after v152) the «llenar» step is gone
 const translateStatus = (text: string) =>
   text
     .replace(/^detected not yet/m, "consola sin detectar")
@@ -1507,6 +1557,9 @@ const translateStatus = (text: string) =>
     .replace(/profile auto /g, "perfil auto ")
     .replace(/profile /g, "perfil ")
     .replace(/\bperfil (auto )?Others\b/, "perfil $1Otras") // (after v108f) the bar says "Others"; on the screen it is «Otras»
+    // (after v148v) in a factory preset the bar names no width at all (no «256 px», «CRT», «step n/m», «320 px»): the step stays in the
+    // raw line for the buttons, only the text shown drops it
+    .replace(/^stock preset(?: \| step \d\/\d \w+)(?: \| (?:320|352) px whole)?/m, "stock preset")
     .replace(/stock preset/g, "preset de fábrica")
     .replace(/\(interlaced\)/g, "(entrelazado)") // (after v108h) a Mega Drive / SNES kept through an interlaced game
     .replace(/watcher off/g, "vigilante parado")
@@ -1527,7 +1580,9 @@ const translateStatus = (text: string) =>
     .replace(/ \| fine$/m, "") // (after v111f) the fine-step switch is not shown in the bar (the web still reads it)
     // (after v108e) the Dreamcast in 480i / 576i / VGA: no multiplier on its modes (2 and 1.5 lines), as on its buttons
     .replace(/^(720p) x3( \| [^\n]*\| dc (?:480i|576i|vga))/m, "$1$2")
-    .replace(/^(1080p) x4( \| [^\n]*\| dc (?:480i|576i|vga))/m, "$1$2");
+    .replace(/^(1080p) x4( \| [^\n]*\| dc (?:480i|576i|vga))/m, "$1$2")
+    // (after v148ze) with one of Rama's factory presets the bar does not name our console profile (only the text shown; the raw line stays)
+    .replace(/^perfil [^\n]*\n(?=preset de fábrica)/m, "");
 
 type WorkState = { mode: string; aspect: string; step: number; steps: number; key: string; md: boolean; snes: boolean; pce: boolean; fine: boolean };
 const parseWork = (text: string): WorkState => {
@@ -1615,6 +1670,26 @@ const resetWork = () => {
 };
 
 // called from the websocket every time the status bar arrives
+// (after v155i) THE ROWS OF THE TABLE, as the firmware reports them in the data line: " rw=" and 16 hex digits, one byte per mode in
+// this order: 720p x3 4:3, 720p x5, 720p x4, 720p x3 16:9, 1080p x4 16:9, 1080p x5 16:9, 1080p x4 4:3, 1080p x5 4:3. Bit 0 of a byte is
+// button 1 (320 px, Saturn), bit 1 = 256 px, bit 2 = 320 / 352 px, bit 3 = 352 px (Saturn), bit 4 = CRT, bit 5 = CRT 352. A button with no
+// row could place nothing, so it is not shown. null = this console sends nothing (it has no rows yet) and keeps the old rules
+const ROW_SLOTS_OF_MODE: Record<string, number[]> = { "720p x3": [0, 3], "720p x5": [1], "720p x4": [2], "1080p x4": [4, 6], "1080p x5": [5, 7] };
+const parseRowsMask = (raw: string): number[] | null => {
+  const m = /\brw=([0-9A-F]{16})\b/.exec(raw);
+  if (!m) return null;
+  const out: number[] = [];
+  for (let i = 0; i < 8; i++) out.push(parseInt(m[1].substr(i * 2, 2), 16));
+  return out;
+};
+const rowSlot = (mode: string, aspect: string): number =>
+  mode === "720p x3" ? (aspect === "4:3" ? 0 : 3)
+  : mode === "720p x5" ? 1
+  : mode === "720p x4" ? 2
+  : mode === "1080p x4" ? (aspect === "4:3" ? 6 : 4)
+  : mode === "1080p x5" ? (aspect === "4:3" ? 7 : 5)
+  : -1;
+
 const updateWorkScreen = (raw: string) => {
   customPresetOn = /\bcp=1\b/.test(raw);
   const bar = document.getElementById("gbsStatusBar");
@@ -1631,6 +1706,11 @@ const updateWorkScreen = (raw: string) => {
     bar.innerHTML = t.join("\n");
   }
   const s = parseWork(raw);
+  // (after v155i) the buttons that have a row in the table, from the firmware. Any console that has rows sends it (the PC Engine and the
+  // Saturn today, and every console moved to the table from now on, with nothing to add here): null = it has none, old rules
+  const tableRows = parseRowsMask(raw);
+  const satNow = /profile (auto )?Saturn\b/.test(raw);
+  const slotNow = rowSlot(s.mode, s.aspect);
   const dcM = /\bdc=(\d)/.exec(raw);
   dcNow = dcM ? parseInt(dcM[1], 10) : 0;
   const dcModes = DC_MODES[dcNow];
@@ -1640,14 +1720,16 @@ const updateWorkScreen = (raw: string) => {
     // (after v124e) 720p x5 is useless with the PC Engine (crops top and bottom; 1080p x5 shows it whole).
     // Only hidden here, the firmware keeps the mode in case it is needed again. Shown if it is the mode in use.
     // GameCube: no 720p x5 either (it is only for tiny windows such as the Super Game Boy's, which the GameCube does not have).
-    const pceX5Hidden = m === "720p x5" && (!!s.pce || !!s.gc) && s.mode !== "720p x5";
-    (dcModes && dcModes.indexOf(m) < 0) || pceX5Hidden ? c.setAttribute("hidden", "") : c.removeAttribute("hidden");
+    // (after v155i) the PC Engine has its 720p x5 back, 256 px only (the other widths are hidden in the size steps below)
+    const pceX5Hidden = m === "720p x5" && !!s.gc && s.mode !== "720p x5";
+    // (after v155i) a mode with no row at all in the table is not offered (unless it is the one in use)
+    const tableNoRowMode = !!tableRows && !!ROW_SLOTS_OF_MODE[m] && s.mode !== m && ROW_SLOTS_OF_MODE[m].every((sl) => (tableRows[sl] & 0x3f) === 0);
+    (dcModes && dcModes.indexOf(m) < 0) || pceX5Hidden || tableNoRowMode ? c.setAttribute("hidden", "") : c.removeAttribute("hidden");
     // (after v108d) in 480i / 576i / VGA neither multiplier is real (2 and 1.5 lines), so plain «720p» / «1080p»
     if (m === "1080p x4") c.textContent = dcNow >= 3 && dcNow <= 5 ? "1080p" : "1080p x4";
     if (m === "720p x3") c.textContent = dcNow >= 3 && dcNow <= 5 ? "720p" : "720p x3";
-    // (after v143c) and the Saturn PAL at 60 Hz in 4:3: its x5 4:3 is not clean yet
-    const satX5Exp = /Saturn PAL @60Hz/.test(raw) && /\| 4:3/.test(raw);
-    if (m === "1080p x5") c.innerHTML = dcNow === 1 || satX5Exp ? "<span>1080p x5</span><small>experimental</small>" : "1080p x5";
+    // (after v148z) the Saturn's x5 4:3 notice lives inside its 4:3 button, no longer on this one
+    if (m === "1080p x5") c.innerHTML = dcNow === 1 ? "<span>1080p x5</span><small>experimental</small>" : "1080p x5";
   });
   if (s.key !== work.lastKey) {
     work.lastKey = s.key;
@@ -1694,6 +1776,9 @@ const updateWorkScreen = (raw: string) => {
     // (after v123l) the label «Formato de tu pantalla»; not on the Dreamcast «Normal / Panorámico», which is the game's format
     const aspLabel = document.getElementById("workAspectLabel");
     if (aspLabel) dcNames ? aspLabel.setAttribute("hidden", "") : aspLabel.removeAttribute("hidden");
+    // (after v155f) the Saturn in 1080p x5, at any norm (PAL 50, PAL 60 and NTSC): its 4:3 does not hold a stable picture, so the
+    // button is not offered, whatever shape is in use. Before, only the PAL at 60 Hz
+    const sat60x5 = s.mode === "1080p x5" && /profile (auto )?Saturn\b/.test(raw);
     nodelistToArray<HTMLElement>(aspect.querySelectorAll("[data-asp]")).forEach((b) => {
       const v = b.getAttribute("data-asp");
       v === shape ? b.setAttribute("active", "") : b.removeAttribute("active");
@@ -1701,12 +1786,17 @@ const updateWorkScreen = (raw: string) => {
         ? v === "16:9"
           ? '<i class="gbs-asp__ic gbs-asp__ic--n"></i>Normal'
           : '<i class="gbs-asp__ic gbs-asp__ic--w"></i>Panorámico'
-        : v || "";
+        : v === "4:3" && s.mode === "1080p x5" && /profile (auto )?Saturn\b/.test(raw)
+          ? "<span>4:3</span><small>experimental</small>" // (after v148z) the Saturn's 1080p x5 4:3 is not clean yet: the notice under the button
+          : v || "";
       if (b.innerHTML !== want) b.innerHTML = want;
+      b.style.flexDirection = want.indexOf("<small>") >= 0 ? "column" : "";
       b.style.order = dcNames && v === "4:3" ? "2" : "";
       // v107h: a shape that does not exist in this mode is not shown at all (greyed out it only confused)
       // (after v107z) the Dreamcast in 480i / 576i: 720p x3 has only its 4:3 (the whole width)
-      v === "4:3" && s.mode !== "720p x3" && !dc43 && !md43 // (after v108e) every Dreamcast 720p has both shapes now
+      // (after v155i) PC Engine: a shape with no row in this mode is not offered (unless it is the one in use)
+      const tableNoRowShape = !!tableRows && !!v && v !== shape && rowSlot(s.mode, v) >= 0 && (tableRows[rowSlot(s.mode, v)] & 0x3f) === 0;
+      (v === "4:3" && ((s.mode !== "720p x3" && !dc43 && !md43) || sat60x5)) || tableNoRowShape // (after v108e) every Dreamcast 720p has both shapes now
         ? b.setAttribute("hidden", "")
         : b.removeAttribute("hidden");
     });
@@ -1717,13 +1807,13 @@ const updateWorkScreen = (raw: string) => {
     const wStep = s.key === "720p x3 4:3" ? Math.min(s.step, 1) : Math.min(s.step, 3);
     // Mega Drive: its games are 320 px wide, so the 320 step is whole pixels there, and that already is the shape a CRT
     // gave it. Its own sentence, separate from every other console.
-    const midPce = !!s.pce && ["720p x3 4:3", "720p x3 16:9", "1080p x4 16:9", "1080p x4 4:3", "1080p x5 16:9"].indexOf(s.key) >= 0;
+    const midPce = !!s.pce && ["720p x3 4:3", "720p x3 16:9", "720p x4 16:9", "1080p x4 16:9", "1080p x4 4:3", "1080p x5 16:9"] // (after v153h) the 1080p x5 4:3 is left out: its 320 / 352 px button is hidden, too many faults to place it.indexOf(s.key) >= 0;
     const midSat = !!s.mode && /profile (auto )?Saturn\b/.test(raw);
     const w =
       midSat && /\| 352 px whole\b/.test(raw) ? WORK_WIDTH_SAT352 :
       midSat ? WORK_WIDTH_SAT320 :
-      midPce && /\| 320 px whole\b/.test(raw) ? WORK_WIDTH_PCE320 :
-      midPce && /\| 352 px whole\b/.test(raw) ? (s.key === "720p x3 4:3" ? WORK_WIDTH_PCE352_43 : WORK_WIDTH_PCE352) :
+      midPce && /\| (?:320|352) px whole\b/.test(raw) ? WORK_WIDTH_PCE_SQUARE : // (after v155k) ONE button for both widths: the bar may name either, the text is one
+      s.pce && /\| CRT 352\b/.test(raw) ? WORK_WIDTH_PCECRT352 :
       s.step < 0 ? "" :
       s.md && wStep === 0 ? WORK_WIDTH_MD256 :
       s.snes && wStep === 0 ? WORK_WIDTH_SNES256 : // (after v130c) the same sentence, but pointing to the CRT button
@@ -1738,14 +1828,6 @@ const updateWorkScreen = (raw: string) => {
       ? dcd // (after v108f) no second line for the Dreamcast: the text and the button names already say it
       : gcd ? gcd
       : d ? [lines.row ? "" : d[0], w, d[1]].filter((x) => !!x).join("<br>") : w;
-    // v107f: 720p x5 at whole pixels is 256 x 5 = 1280 columns, the full width the scaler can draw in 720p
-    if (s.mode === "720p x5" && s.step === 0) {
-      noteList.push(
-        "Límite del lienzo: a 5 columnas por píxel la imagen ocupa todo el ancho que el escalador puede dibujar en 720p. " +
-          "Los bordes negros de los lados están a propósito: tapan la basura que aparece pasado ese límite." +
-          (s.snes ? " La pantalla de la Game Boy queda entera en el centro." : "")
-      );
-    }
     // (after v108c) the Dreamcast through VGA: its 2 x 2 lowers the ADC clock, and that clock can take the wifi down
     if (dcNow === 5 && s.mode === "1080p x4") {
       noteList.push(
@@ -1777,6 +1859,12 @@ const updateWorkScreen = (raw: string) => {
     const b = document.getElementById("syncHpf");
     if (m && b) m[1] === "1" ? b.setAttribute("active", "") : b.removeAttribute("active");
   }
+  // (after v148u) ODV-II with the console in use, lit while it is on
+  {
+    const m = /\bodv=(\d)/.exec(raw);
+    const b = document.getElementById("syncOdv");
+    if (m && b) m[1] === "1" ? b.setAttribute("active", "") : b.removeAttribute("active");
+  }
   // (after v111b) exact output rate and the two clocks: " hzx=… orm=… adc=… si=…" of the data line
   const hzx = /\bhzx=(\d+)/.exec(raw);
   const adcM = /\badc=(\d+)/.exec(raw);
@@ -1804,6 +1892,95 @@ const updateWorkScreen = (raw: string) => {
   // (after v111) Developer, register tests: " rt=index:value:before:touched" of the data line
   const rtEl = document.getElementById("regTestState");
   const rt = /\brt=(\d+):(\d+):(\d+):(\d+)/.exec(raw);
+  const vtEl = document.getElementById("vtapVal");
+  const vtM = /\bvt=(\d+)/.exec(raw);
+  if (vtEl) vtEl.textContent = vtM ? vtM[1] : "—";
+  // (after v148h) " dp=angular:offset:viirBypass:viirCoef"
+  const dp = /\bdp=(\d+):(\d+)/.exec(raw);
+  const setTxt = (id: string, t: string) => {
+    const e = document.getElementById(id);
+    if (e) e.textContent = t;
+  };
+  setTxt("dpAngular", dp ? (dp[1] === "1" ? "activado" : "desactivado") : "—");
+  setTxt("dpOffset", dp ? dp[2] : "—");
+  // (after v148n) " ni=first:second" scaler interpolation stages (1 = bypassed)
+  const ni = /\bni=(\d+):(\d+)/.exec(raw);
+  setTxt("niA", ni ? (ni[1] === "1" ? "puenteada" : "activa") : "—");
+  setTxt("niB", ni ? (ni[2] === "1" ? "puenteada" : "activa") : "—");
+  // (after v148zp) " pkb=band pkg=gain pkc=core pkl=limit": the five bands of the peaking, one at a time
+  const pkb = /\bpbb=(\d+) pkg=(\d+) pkc=(\d+) pkl=(\d+) pkv=(\d+) pkr=(\d+)/.exec(raw);
+  const pkNames = ["LB", "LH", "HL", "HB", "HH"];
+  setTxt("pkBand", pkb ? pkNames[parseInt(pkb[1], 10)] || "—" : "—");
+  setTxt("pkGain", pkb ? pkb[2] : "—");
+  setTxt("pkCore", pkb ? pkb[3] : "—");
+  setTxt("pkLimit", pkb ? pkb[4] : "—");
+  // (after v148zs) " nm=0": this console has no measurements of its own, so it has no modes of ours; the factory preset
+  // places the picture. The mode card, the widths and the canvas go away, and its colour, filters, edges and memory stay
+  const noModes = /\bnm=0\b/.test(raw);
+  ["workModes", "workSteps", "workAspect", "workLines"].forEach((id) => {
+    const el = document.getElementById(id);
+    if (el && noModes) el.setAttribute("hidden", "");
+  });
+  // (after v156c) and the mode buttons come back: nothing took their "hidden" off, so once an unmeasured console had been
+  // chosen they stayed away with every other console until the page was reloaded. The other three rows are shown by their own rules
+  const modesRow = document.getElementById("workModes");
+  if (modesRow && !noModes) modesRow.removeAttribute("hidden");
+  const modeTitle = document.getElementById("workDesc");
+  if (modeTitle && noModes)
+    modeTitle.textContent = "Esta consola no está medida: la imagen la coloca el preset de fábrica. El color, los filtros, los bordes y la memoria sí son suyos.";
+  setTxt("pkVert", pkb ? (pkb[5] === "1" ? "activo" : "puenteado") : "—");
+  setTxt("pkBuf", pkb ? (pkb[6] === "1" ? "activo" : "puenteado") : "—");
+  // (after v150) " dtm=x dtv=x dtf=x": the three switches of the deinterlacer, apart
+  const dt = /\bdtm=(\d+) dtv=(\d+) dtf=(\d+) dt0=(\d+) dto=(\d+)/.exec(raw);
+  setTxt("dtMot", dt ? (dt[1] === "1" ? "activa" : "puenteada") : "—");
+  setTxt("dtVt", dt ? dt[2] : "—");
+  setTxt("dtFf", dt ? (dt[3] === "1" ? "encendidas" : "apagadas") : "—");
+  // (after v150g) " m1b= m1f= m1d= m1s= m1l=": the map of the one bit motion indicator, which draws the vertical mask
+  const m1 = /\bm1b=(\d+) m1f=(\d+) m1d=(\d+) m1s=(\d+) m1l=(\d+)/.exec(raw);
+  setTxt("m1b", m1 ? (m1[1] === "1" ? "en marcha" : "puenteado") : "—");
+  setTxt("m1f", m1 ? m1[2] : "—");
+  setTxt("m1d", m1 ? m1[3] : "—");
+  setTxt("m1s", m1 ? m1[4] : "—");
+  setTxt("m1l", m1 ? m1[5] : "—");
+  setTxt("dtMode", dt ? "0x" + parseInt(dt[4], 10).toString(16).toUpperCase().padStart(2, "0") : "—");
+  // (after v150h) " dto=": the offset between the two fields in memory, 4_57, in lines
+  setTxt("dtOfs", dt ? dt[5] : "—");
+  // (after v152) " cpr= cpo=": the coast of the sync, 5_38 and 5_39
+  const cc = /\bcpr=(\d+) cpo=(\d+)/.exec(raw);
+  setTxt("cPre", cc ? cc[1] : "—");
+  setTxt("cPos", cc ? cc[2] : "—");
+  // (after v153o) " spp=": the phase of the sync processor, 5_19
+  const sp = /\bspp=(\d+)/.exec(raw);
+  setTxt("sPhase", sp ? sp[1] : "—");
+  // (after v150i) " vfa= vfd= vff=": the field bits of the output, 3_00, which also work in Bob
+  const vf = /\bvfa=(\d+) vfd=(\d+) vff=(\d+) vpb=(\d+)/.exec(raw);
+  setTxt("vfA", vf ? (vf[1] === "1" ? "encendido" : "apagado") : "—");
+  setTxt("vfD", vf ? (vf[2] === "1" ? "encendido" : "apagado") : "—");
+  setTxt("vfF", vf ? (vf[3] === "1" ? "encendido" : "apagado") : "—");
+  // (after v151) " vpb=": the bypass that makes the previous field black, 2_00_7
+  setTxt("vPb", vf ? (vf[4] === "1" ? "puenteado" : "normal") : "—");
+  // (after v148j) " sx=boostBypass:gain:level:chromaMixing:viirBypass:viirCoef:setMask"; the bypass items read as on / off
+  const sx = /\bsx=(\d+):(\d+):(\d+):(\d+):(\d+):(\d+):(\d+)/.exec(raw);
+  const setTog = (id: string, on: boolean | null) => {
+    const e = document.getElementById(id);
+    if (!e) return;
+    e.textContent = on === null ? "—" : on ? "Encendido" : "Apagado";
+    const b = e.closest("button");
+    if (b) {
+      if (on) b.setAttribute("active", "");
+      else b.removeAttribute("active");
+    }
+  };
+  setTog("sxWlev", sx ? sx[1] === "0" : null);
+  setTxt("sxGain", sx ? sx[2] : "—");
+  setTxt("sxLevel", sx ? sx[3] : "—");
+  setTxt("sxUv", sx ? sx[4] : "—");
+  setTog("sxViirByps", sx ? sx[5] === "0" : null);
+  setTxt("sxViirCoef", sx ? sx[6] : "—");
+  for (let i = 0; i < 6; i++) {
+    const r = document.getElementById("sxRow" + i);
+    if (r) r.classList.toggle("is-set", !!sx && (parseInt(sx[7], 10) & (1 << i)) !== 0);
+  }
   if (rtEl && rt) {
     const name = REGTEST_NAMES[parseInt(rt[1], 10)] || "?";
     const changed = rt[2] !== rt[3] ? ` (antes ${rt[3]})` : "";
@@ -1811,7 +1988,7 @@ const updateWorkScreen = (raw: string) => {
   }
   // v107j: the scanline intensity, on the same data line
   const slVal = document.getElementById("slVal");
-  if (slVal) slVal.textContent = mem && mem[3] !== undefined ? `${mem[3]} de 10` : "—";
+  if (slVal) slVal.textContent = mem && mem[3] !== undefined ? `${mem[3]} de 20` : "—";
   const fineBtn = document.getElementById("workFine");
   if (fineBtn) s.fine ? fineBtn.setAttribute("active", "") : fineBtn.removeAttribute("active");
   // v107j: the console choice in Modo. "profile auto SNES" = Auto is the choice and SNES is what it picked
@@ -1853,7 +2030,7 @@ const updateWorkScreen = (raw: string) => {
   // v107h: the Ajuste tab names what it is adjusting
   const placeLabel = document.getElementById("workPlaceLabel");
   if (placeLabel) {
-    const stepNames = s.md ? ["256 px", "320 px", "ancho", "llenar"] : ["256 px", "CRT", "ancho", "llenar"];
+    const stepNames = s.md ? ["256 px", "320 px", "ancho"] : ["256 px", "CRT", "ancho"]; // (after v152) the «llenar» step is gone
     const st = s.key === "720p x3 4:3" || s.steps === 2 ? Math.min(s.step, 1) : s.step;
     placeLabel.textContent = s.mode
       ? `Colocación · ${s.mode}${st >= 0 && !s.gc ? " " + stepNames[Math.min(st, 3)] : ""}`
@@ -1864,7 +2041,10 @@ const updateWorkScreen = (raw: string) => {
   // Anything else keeps the generic names.
   const chipText: [string, string][] = s.md
     ? [["256 px", "píxel cuadrado 8:7"], ["320 px", "píxel cuadrado"], ["ancho", "experimental"], ["llenar", "experimental"]] // (after v127s) the Mega Drive 256 «píxel cuadrado 8:7», 320 «píxel cuadrado»
-    : s.snes || s.pce
+    : s.pce
+    ? // (after v153e) the PC Engine's CRT button cycles: first stop the 5.37 MHz dot clock, second the 7.16 MHz one
+      [["256 px", "píxel cuadrado 8:7"], /\| CRT 352\b/.test(raw) ? ["CRT 352", "aspecto de TV, 7 MHz"] : ["CRT", "aspecto de TV"], ["ancho", "experimental"], ["llenar", "experimental"]]
+    : s.snes
     ? [["256 px", "píxel cuadrado 8:7"], ["CRT", "aspecto de TV"], ["ancho", "experimental"], ["llenar", "experimental"]] // (after v127s) the SNES and the PC Engine 256 px say «píxel cuadrado 8:7»
     : [["cuadrado", "256 px, píxel cuadrado"], ["CRT", "aspecto de TV"], ["ancho", "experimental"], ["llenar", "experimental"]];
   nodelistToArray<HTMLElement>(document.querySelectorAll("#workSteps [data-step]")).forEach((c) => {
@@ -1906,12 +2086,19 @@ const updateWorkScreen = (raw: string) => {
     // (after v127p) 2026-11-25: the SNES in 720p x4 has neither «ancho» nor «llenar» (256 and 320 only)
     const snes720x4 = !!s.snes && s.mode === "720p x4" && n >= 2;
     // (after v145) the Saturn keeps the row for its 320 / 352 px buttons, without the size steps
-    const hide = satProf || snes720x4 || (n >= 2 && twoSizes) || (n === 2 && oldFill) || (n === 3 && s.steps === 3) || x5NoFill;
+    // (after v155i) the PC Engine's 720p x5 has the 256 px button only: no CRT, no ancho, no llenar
+    const pceX5Only = !!s.pce && s.mode === "720p x5" && n >= 1;
+    // (after v155i) the 256 px and CRT buttons only where the table has their row (CRT is button 5 or its second stop, 6)
+    const tableNoRowStep = !!tableRows && slotNow >= 0 && n <= 1 && (tableRows[slotNow] & (n === 0 ? 0x02 : 0x30)) === 0;
+    const hide = satProf || snes720x4 || (n >= 2 && twoSizes) || (n === 2 && oldFill) || (n === 3 && s.steps === 3) || x5NoFill || pceX5Only || tableNoRowStep;
     hide ? c.setAttribute("hidden", "") : c.removeAttribute("hidden");
     const st = twoSizes ? Math.min(s.step, 1) : s.steps === 3 ? Math.min(s.step, 2) : s.step;
     // (after v130g) PAL: the status keeps the size step next to the 320 / 352 px button, so the step button must not light with it
     const midOn = s.pce && /\| (?:320|352) px whole\b/.test(raw);
-    const on = !!s.mode && !midOn && (oldFill && n === 3 ? st >= 2 : st === n);
+    // (after v153g) the second stop of the PC Engine's CRT cycle travels in the width, not in the size step, so the chip
+    // was comparing a step that never arrived and went dark although the stop was on. It is its own button: it lights
+    const crt352 = !!s.pce && /\| CRT 352\b/.test(raw);
+    const on = !!s.mode && (crt352 ? n === 1 : !midOn && (oldFill && n === 3 ? st >= 2 : st === n));
     on ? c.setAttribute("active", "") : c.removeAttribute("active");
   });
   nodelistToArray<HTMLElement>(document.querySelectorAll("#workModes [data-mode]")).forEach((c) =>
@@ -1920,13 +2107,30 @@ const updateWorkScreen = (raw: string) => {
   // (after v124d) the new buttons: PC Engine 320 / 352 px whole pixels, 720p x3 (4:3 and 16:9) only. The GBS names them
   // "320 px whole" / "352 px whole" in the bar (it reads «320 px» / «352 px») ("320 px" stays the CRT button).
   // (after v124e) and 1080p x4 (16:9 and 4:3) and 1080p x5 16:9, measured on 2026-11-23
-  const x3pce = (!!s.mode && /profile (auto )?Saturn\b/.test(raw)) || !!s.pce && ["720p x3 4:3", "720p x3 16:9", "1080p x4 16:9", "1080p x4 4:3", "1080p x5 16:9"].indexOf(s.key) >= 0;
+  // (after v153c) and the 720p x4, which now has a row of its own per button in the mode table
+  // (after v153o) the firmware says whether the 320 / 352 px buttons exist in this mode (" wbt=1"): the web no longer keeps its own list
+  const x3pce = /\bwbt=1\b/.test(raw);
   const mid320 = /\| 320 px whole\b/.test(raw);
   const mid352 = /\| 352 px whole\b/.test(raw);
   const b320 = document.getElementById("workMid320");
   const b352 = document.getElementById("workMid352");
-  if (b320) { x3pce ? b320.removeAttribute("hidden") : b320.setAttribute("hidden", ""); mid320 ? b320.setAttribute("active", "") : b320.removeAttribute("active"); }
-  if (b352) { x3pce ? b352.removeAttribute("hidden") : b352.setAttribute("hidden", ""); mid352 ? b352.setAttribute("active", "") : b352.removeAttribute("active"); }
+  // (after v153f) in the PC Engine the two are ONE button: the same dot clock, the same scale and the same window, so the
+  // 352 px one is hidden there and the first is named for both. The Saturn keeps its two, which are measured apart
+  const oneWidth = !!s.pce && !/profile (auto )?Saturn\b/.test(raw);
+  if (b320) {
+    // (after v155i) and only where the table has the row of the 320 / 352 px button: button 3 in the PC Engine (bit 2), button 1 (320 px)
+    // in the Saturn (bit 0). A console moved to the table with width buttons of its own adds its bit here
+    const tableNo320 = !!tableRows && slotNow >= 0 && (tableRows[slotNow] & (satNow ? 0x01 : 0x04)) === 0;
+    x3pce && !tableNo320 ? b320.removeAttribute("hidden") : b320.setAttribute("hidden", "");
+    mid320 || (oneWidth && mid352) ? b320.setAttribute("active", "") : b320.removeAttribute("active");
+    const big = b320.querySelector("span");
+    const small = b320.querySelector("small");
+    if (big) big.textContent = oneWidth ? "320 / 352 px" : "320 px";
+    if (small) small.textContent = oneWidth ? "píxel cuadrado" : "píxel cuadrado";
+  }
+  // (after v155i) the Saturn's 352 px button (button 4, bit 3) only where the table has its row
+  const tableNo352 = !!tableRows && slotNow >= 0 && (tableRows[slotNow] & 0x08) === 0;
+  if (b352) { x3pce && !oneWidth && !tableNo352 ? b352.removeAttribute("hidden") : b352.setAttribute("hidden", ""); mid352 && !oneWidth ? b352.setAttribute("active", "") : b352.removeAttribute("active"); }
 
 };
 
@@ -2488,9 +2692,10 @@ const buildDiagnosticsText = (): string => {
   const log = GBSControl.ui.terminal.value;
   const tail = log.length > 6000 ? log.substring(log.length - 6000) : log;
   return [
-    "GBS-Control diagnostics (web UI 3x4x-v147c)",
+    "GBS-Control diagnostics (web UI 3x4x-v156e | firmware " + (lastFirmware || "n/a") + ")", // (after v155i) the firmware says its own version
     new Date().toISOString(),
     "Status: " + (statusBar ? statusBar.textContent : "n/a"),
+    ...(/\bcut=1\b/.test(lastDataLine) ? ["Status line: CUT (a field did not fit, the end of the data line is missing)"] : []), // (after v155i)
     "Free heap: " + (lastFreeHeap ? `${lastFreeHeap} bytes` : "n/a"), // (after v111c)
     "Wi-Fi: " + (lastWifi || "n/a"), // (after v144)
     "----- log (video timings first requested) -----",
@@ -2534,7 +2739,7 @@ const initDiagnosticsButton = () => {
       const before = term.value.length + GBSControl.queuedText.length;
       // (after v140k) the fingerprint now has a second line (the vertical interval), printed after ~1024 more readings: the
       // copy waits for its last word («muestras»), or it went out cut after «eq»
-      const marker = code ? "muestras " : "HT / scale";
+      const marker = code ? "muestras " : "REGS END"; // (after v148s) the timings now end with the register block
       (code ? loadImg(code) : loadDoc(",")).catch(() => {});
       const started = Date.now();
       const poll = () => {
@@ -2636,7 +2841,7 @@ const exportProfile = () => {
         .then((files) => {
         const profile = {
             gbsProfile: 1,
-            firmware: "3x4x-v147c",
+            firmware: "3x4x-v156e",
             name: meta.name,
             meta: {
                 presetID: meta.presetID,
@@ -3157,14 +3362,160 @@ const colorExport = () => {
           gbsAlert(`El perfil de ${name} no tiene nada guardado. Pulsa GUARDAR antes de exportar.`);
           return;
         }
-        const payload = { gbsColor: 1, firmware: "3x4x-v147c", consola: name, perfil: slot, datos: data };
+        const payload = { gbsColor: 1, firmware: "3x4x-v156e", consola: name, perfil: slot, datos: data };
         downloadBlob(new Blob([JSON.stringify(payload)], { type: "application/json" }),
           `color-${COLOR_FILE_SLUGS[slot] || "consola"}.gbsc`);
       })
       .catch(() => gbsAlert("No se ha podido exportar. Inténtalo otra vez."));
   }, 900);
 };
-const colorImportText = (text: string) => {
+// (after v155h) EVERY CONSOLE AT ONCE, IN A ZIP. «exportar todos» asks the board for every saved record (/colorexpall.txt), makes one .gbsc file
+// per console (the same file as the single export) and packs them in colores-3x4x.zip. The zip is written here, with no compression
+// (a few hundred bytes per console), so the board and the firmware size do not change. Import reads a .zip (also one that was packed again
+// with compression, where the browser can unpack it) or any number of .gbsc files, asks ONCE and replaces only the consoles that are in them.
+const CRC_TABLE = (() => {
+  const t: number[] = [];
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    t.push(c >>> 0);
+  }
+  return t;
+})();
+const crc32 = (d: Uint8Array) => {
+  let c = 0xffffffff;
+  for (let i = 0; i < d.length; i++) c = CRC_TABLE[(c ^ d[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const zipStore = (files: { name: string; data: Uint8Array }[]): Blob => {
+  const enc = new TextEncoder();
+  const now = new Date();
+  const dosTime = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);
+  const dosDate = ((now.getFullYear() - 1980) << 9) | ((now.getMonth() + 1) << 5) | now.getDate();
+  const parts: any[] = [];
+  const central: Uint8Array[] = [];
+  let offset = 0;
+  files.forEach((f) => {
+    const name = enc.encode(f.name);
+    const len = f.data.length;
+    const crc = crc32(f.data);
+    const lh = new Uint8Array(30 + name.length);
+    const v = new DataView(lh.buffer);
+    v.setUint32(0, 0x04034b50, true);
+    v.setUint16(4, 20, true);
+    v.setUint16(6, 0x0800, true); // names in UTF-8
+    v.setUint16(8, 0, true); // stored
+    v.setUint16(10, dosTime, true);
+    v.setUint16(12, dosDate, true);
+    v.setUint32(14, crc, true);
+    v.setUint32(18, len, true);
+    v.setUint32(22, len, true);
+    v.setUint16(26, name.length, true);
+    v.setUint16(28, 0, true);
+    lh.set(name, 30);
+    const ch = new Uint8Array(46 + name.length);
+    const c = new DataView(ch.buffer);
+    c.setUint32(0, 0x02014b50, true);
+    c.setUint16(4, 20, true);
+    c.setUint16(6, 20, true);
+    c.setUint16(8, 0x0800, true);
+    c.setUint16(10, 0, true);
+    c.setUint16(12, dosTime, true);
+    c.setUint16(14, dosDate, true);
+    c.setUint32(16, crc, true);
+    c.setUint32(20, len, true);
+    c.setUint32(24, len, true);
+    c.setUint16(28, name.length, true);
+    c.setUint32(42, offset, true);
+    ch.set(name, 46);
+    parts.push(lh, f.data);
+    central.push(ch);
+    offset += lh.length + len;
+  });
+  let cdSize = 0;
+  central.forEach((c) => (cdSize += c.length));
+  const end = new Uint8Array(22);
+  const e = new DataView(end.buffer);
+  e.setUint32(0, 0x06054b50, true);
+  e.setUint16(8, files.length, true);
+  e.setUint16(10, files.length, true);
+  e.setUint32(12, cdSize, true);
+  e.setUint32(16, offset, true);
+  return new Blob(parts.concat(central, [end]), { type: "application/zip" });
+};
+const zipRead = async (buf: ArrayBuffer): Promise<{ name: string; data: Uint8Array }[]> => {
+  const v = new DataView(buf);
+  const bytes = new Uint8Array(buf);
+  const dec = new TextDecoder();
+  const out: { name: string; data: Uint8Array }[] = [];
+  let e = -1;
+  for (let i = buf.byteLength - 22; i >= 0 && i >= buf.byteLength - 65557; i--) {
+    if (v.getUint32(i, true) === 0x06054b50) {
+      e = i;
+      break;
+    }
+  }
+  if (e < 0) return out;
+  const n = v.getUint16(e + 10, true);
+  let p = v.getUint32(e + 16, true);
+  for (let k = 0; k < n; k++) {
+    if (p + 46 > buf.byteLength || v.getUint32(p, true) !== 0x02014b50) break;
+    const method = v.getUint16(p + 10, true);
+    const csize = v.getUint32(p + 20, true);
+    const nl = v.getUint16(p + 28, true);
+    const xl = v.getUint16(p + 30, true);
+    const cl = v.getUint16(p + 32, true);
+    const lo = v.getUint32(p + 42, true);
+    const name = dec.decode(bytes.subarray(p + 46, p + 46 + nl));
+    p += 46 + nl + xl + cl;
+    if (lo + 30 > buf.byteLength || v.getUint32(lo, true) !== 0x04034b50) continue;
+    const start = lo + 30 + v.getUint16(lo + 26, true) + v.getUint16(lo + 28, true);
+    let data = bytes.slice(start, start + csize);
+    if (method === 8) {
+      const DS = (window as any).DecompressionStream;
+      if (!DS) continue;
+      try {
+        data = new Uint8Array(await new Response((new Blob([data]) as any).stream().pipeThrough(new DS("deflate-raw"))).arrayBuffer());
+      } catch (err) {
+        continue;
+      }
+    } else if (method !== 0) {
+      continue;
+    }
+    out.push({ name, data });
+  }
+  return out;
+};
+const colorExportAll = () => {
+  loadImg("160");
+  setTimeout(() => {
+    fetch(`/filesystem/download?file=${encodeURIComponent("/colorexpall.txt")}&${+new Date()}`)
+      .then((r) => {
+        if (!r.ok) throw new Error("download");
+        return r.text();
+      })
+      .then((text) => {
+        const lines = String(text).split("\n").map((l) => l.trim()).filter((l) => l.length > 0);
+        const enc = new TextEncoder();
+        const files: { name: string; data: Uint8Array }[] = [];
+        for (let i = 0; i + 1 < lines.length; i += 2) {
+          const slot = parseInt(lines[i], 10);
+          const data = lines[i + 1].toUpperCase();
+          if (!(slot >= 0 && slot < SETTINGS_NAMES.length) || data.length !== COLOR_RECORD_HEX || !/^[0-9A-F]+$/.test(data) || data.slice(0, 2) === "00") continue;
+          const payload = { gbsColor: 1, firmware: "3x4x-v156e", consola: SETTINGS_NAMES[slot] || "consola desconocida", perfil: slot, datos: data };
+          files.push({ name: `color-${COLOR_FILE_SLUGS[slot] || "consola"}.gbsc`, data: enc.encode(JSON.stringify(payload)) });
+        }
+        if (!files.length) {
+          gbsAlert("Ninguna consola tiene un perfil guardado. Pulsa GUARDAR antes de exportar.");
+          return;
+        }
+        downloadBlob(zipStore(files), "colores-3x4x.zip");
+      })
+      .catch(() => gbsAlert("No se ha podido exportar. Inténtalo otra vez."));
+  }, 900);
+};
+type ColorRec = { perfil: number; datos: string };
+const colorRecFromText = (text: string): ColorRec | null => {
   let p: any = null;
   try {
     p = JSON.parse(text);
@@ -3173,19 +3524,31 @@ const colorImportText = (text: string) => {
   }
   if (!p || p.gbsColor !== 1 || !Number.isInteger(p.perfil) || p.perfil < 0 || p.perfil >= SETTINGS_NAMES.length ||
       typeof p.datos !== "string" || p.datos.length !== COLOR_RECORD_HEX || !/^[0-9A-F]+$/i.test(p.datos)) {
+    return null;
+  }
+  return { perfil: p.perfil, datos: String(p.datos).toUpperCase() };
+};
+const colorImportRecords = (recs: ColorRec[]) => {
+  const by: { [k: number]: ColorRec } = {}; // two files of the same console: the last one wins
+  recs.forEach((r) => (by[r.perfil] = r));
+  const list = Object.keys(by).map((k) => by[Number(k)]).sort((a, b) => a.perfil - b.perfil);
+  if (!list.length) {
     gbsAlert("El archivo no es un perfil de color y filtro válido.");
     return;
   }
-  const name = SETTINGS_NAMES[p.perfil] || "consola desconocida";
-  gbsConfirm(`¿Sustituir el perfil de color y filtro de ${name} por el del archivo? Se perderá lo que tiene guardado ahora.`).then(
+  const names = list.map((r) => SETTINGS_NAMES[r.perfil] || "consola desconocida");
+  const question = list.length === 1
+    ? `¿Sustituir el perfil de color y filtro de ${names[0]} por el del archivo? Se perderá lo que tiene guardado ahora.`
+    : `¿Sustituir los perfiles de color y filtro de ${names.join(", ")} por los del archivo? Se perderá lo que tienen guardado ahora.`;
+  gbsConfirm(question).then(
     () => {
       const fd = new FormData();
-      fd.append("file", new Blob([`${p.perfil}\n${String(p.datos).toUpperCase()}\n`], { type: "application/octet-stream" }), "colorimp.txt");
+      fd.append("file", new Blob([list.map((r) => `${r.perfil}\n${r.datos}\n`).join("")], { type: "application/octet-stream" }), "colorimp.txt");
       return fetch("/filesystem/upload", { method: "POST", body: fd })
         .then((r) => {
           if (!r.ok) throw new Error("upload");
           loadImg("59");
-          gbsAlert(`Perfil de color y filtro de ${name} importado.`);
+          gbsAlert(list.length === 1 ? `Perfil de color y filtro de ${names[0]} importado.` : `Perfiles de color y filtro importados: ${names.join(", ")}.`);
         })
         .catch(() => gbsAlert("No se ha podido importar. Inténtalo otra vez."));
     },
@@ -3198,7 +3561,7 @@ const consoleOthersShow = (open: boolean) => {
   const btn = document.getElementById("workConsoleMore");
   if (!grid || !btn) return;
   open ? grid.removeAttribute("hidden") : grid.setAttribute("hidden", "");
-  btn.textContent = open ? "Otras consolas ▾" : "Otras consolas ▸";
+  btn.textContent = open ? "Otras consolas (perfiles genéricos sin medir) ▾" : "Otras consolas (perfiles genéricos sin medir) ▸";
 };
 const initConsoleOthers = () => {
   const btn = document.getElementById("workConsoleMore");
@@ -3208,17 +3571,34 @@ const initConsoleOthers = () => {
 
 const initColorFileButtons = () => {
   nodelistToArray<HTMLElement>(document.querySelectorAll(".gbs-col-export")).forEach((b) => b.addEventListener("click", colorExport));
+  nodelistToArray<HTMLElement>(document.querySelectorAll(".gbs-col-export-all")).forEach((b) => b.addEventListener("click", colorExportAll)); // (after v155h)
   nodelistToArray<HTMLElement>(document.querySelectorAll(".gbs-col-import")).forEach((b) =>
     b.addEventListener("click", () => {
       const inp = document.createElement("input");
       inp.type = "file";
-      inp.accept = ".gbsc,application/json";
-      inp.addEventListener("change", () => {
-        const f = inp.files && inp.files[0];
-        if (!f) return;
-        const rd = new FileReader();
-        rd.onload = () => colorImportText(String(rd.result));
-        rd.readAsText(f);
+      inp.accept = ".gbsc,.zip,application/json,application/zip"; // (after v155h) a zip with all of them, or files one by one
+      inp.multiple = true;
+      inp.addEventListener("change", async () => {
+        const recs: ColorRec[] = [];
+        const files = inp.files;
+        for (let i = 0; files && i < files.length; i++) {
+          try {
+            const buf = await files[i].arrayBuffer();
+            const head = new Uint8Array(buf.slice(0, 2));
+            if (head[0] === 0x50 && head[1] === 0x4b) {
+              const entries = await zipRead(buf);
+              entries.forEach((z) => {
+                if (!/\.gbsc$/i.test(z.name)) return;
+                const r = colorRecFromText(new TextDecoder().decode(z.data));
+                if (r) recs.push(r);
+              });
+            } else {
+              const r = colorRecFromText(new TextDecoder().decode(new Uint8Array(buf)));
+              if (r) recs.push(r);
+            }
+          } catch (e) {}
+        }
+        colorImportRecords(recs);
       });
       inp.click();
     })
@@ -3358,7 +3738,16 @@ const main = () => {
         .querySelector('[rel="apple-touch-icon"]')
         .getAttribute("href")
     );
+  setManifest();
   fetchSlotNamesAndInit();
+};
+// (after v156d) the manifest of the «add to home screen» carried its own copy of the big icon, twice; now it takes the one the page
+// already has (the apple-touch-icon), which is 10 KB less of firmware
+const setManifest = () => {
+  const link = document.head.querySelector('[rel="manifest"]') as HTMLLinkElement;
+  const icon = document.head.querySelector('[rel="apple-touch-icon"]').getAttribute("href");
+  const text = decodeURIComponent(link.getAttribute("data-manifest")).split("@icon").join(icon);
+  link.href = "data:application/json;charset=utf-8," + encodeURIComponent(text);
 };
 
 main();

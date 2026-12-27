@@ -11,13 +11,13 @@
   "prefer_related_applications": false,
   "icons": [
     {
-      "src": "${icon1024}",
+      "src": "@icon",
       "type": "image/png",
       "sizes": "1024x1024",
       "purpose": "maskable"
     },
     {
-      "src": "${icon1024}",
+      "src": "@icon",
       "type": "image/png",
       "sizes": "1024x1024",
       "purpose": "any"

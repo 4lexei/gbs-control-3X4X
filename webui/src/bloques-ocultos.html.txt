@@ -1,0 +1,135 @@
+<!-- BLOQUES OCULTOS DE DEVELOPER (retirados en la v151c, guardados aqui para poder retomarlos)
+
+     Motivo de retirarlos: no se han obtenido resultados satisfactorios con ellos y ahora mismo no hay tiempo
+     para seguir investigandolos. Se ocultan para no confundir a quien usa el firmware, no porque el trabajo se de
+     por perdido: queda guardado tal cual por si algun dia se retoma.
+
+     Este archivo NO se construye ni se envia a la placa: es solo el guardado del codigo que estaba en
+     webui/src/index.html.tpl, dentro del grupo de Developer, entre «Registros por probar» y «Peaking por bandas».
+     Para recuperar cualquiera de los cinco bloques basta con pegar su <fieldset> de vuelta en ese sitio y
+     reconstruir la web. Las funciones del firmware que llaman estos botones siguen todas en el proyecto
+     (RegTest.cpp/.h, los casos del manejador de ordenes y los valores de la linea de datos), asi que no hay
+     nada mas que tocar. Los textos en ingles de estos bloques se retiraron de webui/lang/en.json.
+
+     Bloques guardados: Filtro vertical del desentrelazador, Otros parametros del desentrelazador,
+     Entrelazado por dentro, Mascara vertical, Nitidez del escalador.
+-->
+
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">filter_alt</div><div>Filtro vertical del desentrelazador</div></legend>
+              <ul class="gbs-help">
+                <li>Fuerza del filtro vertical (MADPT_VTAP2_COEFF, de 0 a 15) para una fuente entrelazada (480i / 576i). Nada se guarda: cada vez que el firmware vuelve a activar el desentrelazador escribe su valor de siempre (6 en NTSC y 4 en PAL).</li>
+              </ul>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Fuerza (0 a 15)</span><b class="gbs-step__val" id="vtapVal">—</b></div>
+                <button gbs-message="98" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="99" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
+              </div>
+            </fieldset>
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">settings</div><div>Otros parámetros del desentrelazador</div></legend>
+              <ul class="gbs-help">
+                <li>Para una fuente entrelazada (480i / 576i). Nada se guarda: cada vez que el firmware vuelve a activar el desentrelazador escribe sus valores de siempre. El desplazamiento de movimiento comparte registro con la fuerza de las scanlines: pruébalo solo en 480i / 576i.</li>
+              </ul>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Interpolación angular</span><b class="gbs-step__val" id="dpAngular">—</b></div>
+                <button gbs-message="100" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Desplazamiento de movimiento (0 a 127)</span><b class="gbs-step__val" id="dpOffset">—</b></div>
+                <button gbs-message="101" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="102" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
+              </div>
+            </fieldset>
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">layers</div><div>Entrelazado por dentro</div></legend>
+              <ul class="gbs-help">
+                <li>Los tres interruptores con los que están hechos los dos modos de desentrelazado, por separado, para una fuente entrelazada (480i / 576i). Bob pone la línea del campo en 1 y apaga las memorias; el adaptativo las enciende y decide campo a campo. Con las memorias encendidas y la detección de movimiento puenteada, el chip teje siempre los dos campos (weave). Nada se guarda: al recargar el desentrelazador vuelven sus valores.</li>
+              </ul>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Detección de movimiento</span><b class="gbs-step__val" id="dtMot">—</b></div>
+                <button gbs-message="136" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Línea del campo</span><b class="gbs-step__val" id="dtVt">—</b></div>
+                <button gbs-message="137" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Memorias de campo</span><b class="gbs-step__val" id="dtFf">—</b></div>
+                <button gbs-message="138" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Registro de modo (2_00)</span><b class="gbs-step__val" id="dtMode">—</b><small>Bob lo deja en 7F y el adaptativo en 19; recórrelo para ver qué bit manda</small></div>
+                <button gbs-message="140" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="141" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
+              </div>
+              <div class="gbs-step">
+                <div class="gbs-step__lab"><span>Desplazamiento entre campos (4_57)</span><b class="gbs-step__val" id="dtOfs">—</b><small>la distancia en líneas entre donde se escribe un campo y donde se lee; el firmware pone 256 al encender el adaptativo y nadie lo ha movido nunca. Mueve líneas enteras, así que alinea el peinado del adaptativo, no el temblor de Bob. En Bob no hace nada</small></div>
+                <button gbs-message="148" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8722;</button>
+                <button gbs-message="149" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">+</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Generar máscara vertical</span><small>deja correr un momento las memorias de campo con la detección puenteada; la fuerza se gradúa con el desplazamiento de movimiento, en 0 no se ve y en 127 es donde más se ve</small></div>
+                <button gbs-message="142" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#9638;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Negro de las scanlines (2_00_7)</span><b class="gbs-step__val" id="vPb">—</b><small>las scanlines son el desentrelazador mezclando la imagen con el campo anterior, y lo que las convierte en una línea oscura es que ese campo anterior salga negro. Al encenderlas el firmware pone este puenteo a 0, que cuenta con que el camino ya esté vacío; con una fuente de 480p la memoria tiene imagen y lo que se mezcla es una copia desplazada del propio cuadro, que es la imagen desdoblada. A 1 es el puenteo que debería dar negro</small></div>
+                <button gbs-message="153" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Campo A/B de la salida (3_00_1)</span><b class="gbs-step__val" id="vfA">—</b><small>estos tres están en el escalador de salida, no en el desentrelazador, así que también actúan en Bob, donde las memorias están apagadas. El firmware no escribe ninguno: éste viene encendido del preset y los otros dos apagados</small></div>
+                <button gbs-message="150" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Campo doble de la salida (3_00_2)</span><b class="gbs-step__val" id="vfD">—</b></div>
+                <button gbs-message="151" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Voltear campo de la salida (3_00_3)</span><b class="gbs-step__val" id="vfF">—</b><small>el candidato para el salto de medio renglón del Bob, que es lo que hace temblar la imagen: si intercambia cuál se toma por par y cuál por impar, actúa del lado bueno, sin memorias que llenar ni ciclos que acertar</small></div>
+                <button gbs-message="152" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Cambiar fase de campo</span><small>reinicia el contador de campos del desentrelazador: púlsalo hasta que la imagen se asiente</small></div>
+                <button gbs-message="139" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8635;</button>
+              </div>
+            </fieldset>
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">grid_on</div><div>Máscara vertical</div></legend>
+              <ul class="gbs-help">
+                <li>La rejilla vertical la dibuja el mapa del indicador de movimiento de un bit: el desentrelazador marca cada píxel como quieto o en movimiento y lo que se ve es ese mapa. Estos mandos lo gobiernan directamente, para que el efecto deje de depender del momento en que se pulsa. La fuerza se gradúa con el desplazamiento de movimiento: en 0 no se ve y en 127 es donde más se ve. Nada se guarda.</li>
+              </ul>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Indicador de un bit</span><b class="gbs-step__val" id="m1b">—</b></div>
+                <button gbs-message="143" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Segundo cuadro</span><b class="gbs-step__val" id="m1f">—</b></div>
+                <button gbs-message="144" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Retardo del indicador</span><b class="gbs-step__val" id="m1d">—</b><small>de 0 a 3: es lo que puede mover dónde caen las columnas</small></div>
+                <button gbs-message="145" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8635;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Salida en zonas quietas</span><b class="gbs-step__val" id="m1s">—</b></div>
+                <button gbs-message="146" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Salida en zonas poco quietas</span><b class="gbs-step__val" id="m1l">—</b></div>
+                <button gbs-message="147" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+            </fieldset>
+            <fieldset class="gbs-fieldset">
+              <legend class="gbs-fieldset__legend"><div class="gbs-icon">blur_on</div><div>Nitidez del escalador</div></legend>
+              <ul class="gbs-help">
+                <li>Para probar si la imagen gana nitidez sin las interpolaciones del escalador. Nada se guarda: cada vez que el firmware carga un modo escribe sus valores de siempre. Comprueba con la rejilla que no aparezcan bordes irregulares.</li>
+              </ul>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Primera interpolación</span><b class="gbs-step__val" id="niA">—</b></div>
+                <button gbs-message="125" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+              <div class="gbs-step gbs-step--one">
+                <div class="gbs-step__lab"><span>Segunda interpolación</span><b class="gbs-step__val" id="niB">—</b></div>
+                <button gbs-message="126" gbs-message-type="img" gbs-click="normal" class="gbs-step__b">&#8644;</button>
+              </div>
+            </fieldset>
