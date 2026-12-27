@@ -553,7 +553,7 @@ public:
             return true;
         }
         if (GBS::PLL648_CONTROL_01::read() != 0x75) {
-            SerialM.printf(
+            SM_PRINTF(
                 "Error: trying to tune external clock frequency while set to internal clock, PLL648_CONTROL_01=%d!\n",
                 GBS::PLL648_CONTROL_01::read());
             return true;
@@ -607,7 +607,7 @@ public:
 
             fpsInput = clock_freq / (float)periodInput;
             if (fpsInput < 47.0f || fpsInput > 86.0f) {
-                SerialM.printf(
+                SM_PRINTF(
                     "runFrequency(): fpsInput wrong: %f, retrying...\n",
                     fpsInput);
                 continue;
@@ -624,7 +624,7 @@ public:
             }
             float fpsInput2 = clock_freq / (float)periodInput2;
             if (fpsInput2 < 47.0f || fpsInput2 > 86.0f) {
-                SerialM.printf(
+                SM_PRINTF(
                     "runFrequency(): fpsInput2 wrong: %f, retrying...\n",
                     fpsInput2);
                 continue;
@@ -634,7 +634,7 @@ public:
             float diff = fabs(fpsInput2 - fpsInput);
             float relDiff = diff / std::min(fpsInput, fpsInput2);
             if (relDiff != relDiff || diff > 0.5f || relDiff > 0.00833f) {
-                SerialM.printf(
+                SM_PRINTF(
                     "FrameSyncManager::runFrequency() measured inconsistent FPS %f and %f, retrying...\n",
                     fpsInput,
                     fpsInput2);
@@ -713,7 +713,7 @@ public:
         fpsOutput = std::max(fpsOutput, prevFpsOutput * (1 - MAX_FPS_CHANGE));
 
         if (fabs(rawFpsOutput - prevFpsOutput) >= 1.f) {
-            SerialM.printf(
+            SM_PRINTF(
                 "FPS excursion detected! Measured input FPS %f, previous output FPS %f",
                 fpsInput, prevFpsOutput);
         }

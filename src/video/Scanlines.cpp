@@ -103,7 +103,7 @@ static void saSet(uint8_t i, uint8_t v)
     if (rto->scanlinesEnabled && GBS::GBS_OPTION_SCANLINES_ENABLED::read() == 1)
         saRegWrite(i, v);
     saveUserPrefs();
-    SerialM.print(F("[3x4x-v155l] advanced scanlines, item "));
+    SerialM.print(F("[3x4x-v156e] advanced scanlines, item "));
     SerialM.print((int)i);
     SerialM.print(F(" = "));
     SerialM.println((int)v);
@@ -140,7 +140,7 @@ void scanAdvReset()
                 saRegWrite(i, saFactory(i));
     }
     saveUserPrefs();
-    SerialM.println(F("[3x4x-v155l] advanced scanlines: back to the set-up's own values"));
+    SerialM.println(F("[3x4x-v156e] advanced scanlines: back to the set-up's own values"));
 }
 
 void enableScanlines()

@@ -273,7 +273,7 @@ static bool g_keyFallback;
 void modeTableDescribe(char *buf, size_t n)
 {
     const ModeRow *r = modeTableFind(); // looks again, so the key is the one in force now
-    snprintf(buf, n, "profile %u %up norm %u scale %u button %u lines %u -> %s", (unsigned)g_keyProfile, (unsigned)g_keyOutput,
+    snprintf_P(buf, n, PSTR("profile %u %up norm %u scale %u button %u lines %u -> %s"), (unsigned)g_keyProfile, (unsigned)g_keyOutput,
              (unsigned)g_keyNorm, (unsigned)g_keyScaling, (unsigned)g_keyButton, (unsigned)g_keyLines,
              r == nullptr ? "NO ROW" : (g_keyFallback ? "row of the PAL 60 (provisional)" : "own row"));
 }
@@ -316,7 +316,7 @@ void modeTableRowsReport(char *buf, size_t n)
                 mask[(r.output == 720 ? 0 : 4) + j] |= (uint8_t)(1u << (r.button - 1));
         }
     }
-    snprintf(buf, n, " rw=%02X%02X%02X%02X%02X%02X%02X%02X", mask[0], mask[1], mask[2], mask[3], mask[4], mask[5], mask[6], mask[7]);
+    snprintf_P(buf, n, PSTR(" rw=%02X%02X%02X%02X%02X%02X%02X%02X"), mask[0], mask[1], mask[2], mask[3], mask[4], mask[5], mask[6], mask[7]);
 }
 
 const ModeRow *modeTableFind()

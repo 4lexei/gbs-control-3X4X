@@ -49,7 +49,7 @@ static void webUpdateFail(const char *step)
 #else
     const String e = String(Update.errorString());
 #endif
-    snprintf(webUpdateWhy, sizeof(webUpdateWhy), "%s | %s | %u bytes | heap %u", step, e.c_str(), (unsigned)webUpdateBytes,
+    snprintf_P(webUpdateWhy, sizeof(webUpdateWhy), PSTR("%s | %s | %u bytes | heap %u"), step, e.c_str(), (unsigned)webUpdateBytes,
              (unsigned)ESP.getFreeHeap());
     SerialM.print(F("Web update FAILED: "));
     SerialM.println(webUpdateWhy);
@@ -61,6 +61,75 @@ bool webUpdateBusy()
         webUpdateActive = false; // upload stalled or aborted: resume normal operation
     }
     return webUpdateActive;
+}
+
+// (after v156d) THE PAGES OF /update, in Spanish and English on the same page (the English line is <i>). They stay in flash and are sent
+// straight from it, as the web itself is: the F() texts they replace were copied whole to RAM for every request
+#define UPD_HEAD                                                                                                                  \
+    "<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"        \
+    "<title>GBS firmware</title><style>body{font-family:sans-serif;max-width:32em;margin:2em auto;padding:0 1em;line-height:1.4}" \
+    "i{display:block;color:#666}hr{margin:2em 0}input[type=submit]{padding:.6em 1em}h2 i,h3 i{font-weight:normal;font-size:.8em}" \
+    "</style></head><body>"
+
+static const char UPD_PAGE[] PROGMEM = UPD_HEAD
+    "<h2>Actualizar el firmware<i>Firmware update</i></h2>"
+    "<p>Elige el archivo <b>firmware.bin</b> creado con PlatformIO. El GBS se reinicia solo al terminar. No lo apagues mientras se sube."
+    "<i>Choose the <b>firmware.bin</b> built by PlatformIO. The GBS restarts by itself when the upload finishes. "
+    "Do not switch it off while uploading.</i></p>"
+    "<form method='POST' action='/update' enctype='multipart/form-data'>"
+    "<input type='file' name='firmware' accept='.bin' required><br><br>"
+    "<input type='submit' value='Subir y actualizar / Upload and update'></form><hr>"
+    "<h3>Reiniciar<i>Restart</i></h3>"
+    "<p>Solo reinicia el GBS: no borra nada ni cambia el firmware."
+    "<i>Restarts the GBS and nothing else: no data is erased and no firmware is changed.</i></p>"
+    "<form method='POST' action='/restart'><input type='submit' value='Reiniciar / Restart'></form><hr>"
+    "<h3>Borrar los datos y conservar el Wi-Fi<i>Erase the data, keep the Wi-Fi</i></h3>"
+    "<p>Borra todos los ajustes y los presets guardados y reinicia el GBS. La red Wi-Fi y el firmware se conservan, así que el GBS vuelve "
+    "a la misma red."
+    "<i>Erases all the settings and the saved presets, then restarts the GBS. The Wi-Fi network and the firmware are kept, so the GBS "
+    "comes back on the same network.</i></p>"
+    "<form method='POST' action='/erase-data' onsubmit=\"return confirm('¿Borrar los ajustes y los presets? El Wi-Fi se conserva.\\n\\n"
+    "Erase the settings and the presets? The Wi-Fi is kept.')\">"
+    "<input type='submit' value='Borrar y conservar el Wi-Fi / Erase, keep Wi-Fi'></form><hr>"
+    "<h3>Borrarlo todo, también el Wi-Fi<i>Erase everything, Wi-Fi included</i></h3>"
+    "<p>Borra todos los ajustes, los presets guardados y la red Wi-Fi, y reinicia el GBS. El firmware se conserva: el GBS vuelve con su "
+    "propia red, <b>gbscontrol</b>, y desde ella puedes entrar otra vez en esta página."
+    "<i>Erases all the settings, the saved presets and the Wi-Fi network, then restarts the GBS. The firmware is kept: the GBS comes back "
+    "with its own network, <b>gbscontrol</b>, and this page can be opened from it.</i></p>"
+    "<form method='POST' action='/erase-flash' onsubmit=\"return confirm('¿Borrarlo todo, también el Wi-Fi?\\n\\n"
+    "Erase everything, Wi-Fi included?')\">"
+    "<input type='submit' value='Borrarlo todo / Erase everything'></form></body></html>";
+
+static const char UPD_RESTART[] PROGMEM = UPD_HEAD
+    "<h2>Reiniciando<i>Restarting</i></h2><p>Espera unos segundos y <a href='/'>recarga la página</a>."
+    "<i>Wait a few seconds and <a href='/'>reload the page</a>.</i></p></body></html>";
+
+static const char UPD_ERASE_DATA[] PROGMEM = UPD_HEAD
+    "<h2>Borrando<i>Erasing</i></h2><p>El GBS se reinicia en la misma red Wi-Fi. Espera medio minuto y <a href='/'>recarga la página</a>."
+    "<i>The GBS is restarting on the same Wi-Fi network. Wait half a minute and <a href='/'>reload the page</a>.</i></p></body></html>";
+
+static const char UPD_ERASE_ALL[] PROGMEM = UPD_HEAD
+    "<h2>Borrando<i>Erasing</i></h2><p>El GBS se reinicia con su propia red, <b>gbscontrol</b>. Conéctate a ella y abre "
+    "<b>192.168.4.1/update</b>."
+    "<i>The GBS is restarting with its own network, <b>gbscontrol</b>. Connect to it and open <b>192.168.4.1/update</b>.</i></p></body></html>";
+
+// the web looks for the words "Update OK" in this answer to know that the upload went well: do not change them (index.ts)
+static const char UPD_OK[] PROGMEM = UPD_HEAD
+    "<h2>Actualización correcta<i>Update OK</i></h2><p>El GBS se está reiniciando. <a href='/'>Recarga la página</a> en unos 20 segundos."
+    "<i>The GBS is restarting. <a href='/'>Reload the page</a> in about 20 seconds.</i></p></body></html>";
+
+static const char UPD_FAILED[] PROGMEM = UPD_HEAD
+    "<h2>La actualización ha fallado<i>Update FAILED</i></h2><p>El firmware no ha cambiado. Comprueba que has elegido firmware.bin "
+    "y prueba otra vez."
+    "<i>The current firmware was not changed. Make sure you picked firmware.bin and try again.</i></p>"
+    "<p><a href='/update'>Volver / Back</a></p></body></html>";
+
+static const char UPD_BUSY[] PROGMEM = UPD_HEAD
+    "<h2>Se está subiendo un firmware<i>A firmware upload is in progress</i></h2></body></html>";
+
+template <size_t N> static AsyncWebServerResponse *updPage(AsyncWebServerRequest *request, int code, const char (&page)[N])
+{
+    return request->beginResponse(code, "text/html", (const uint8_t *)page, N - 1);
 }
 
 void startWebserver()
@@ -105,7 +174,8 @@ void startWebserver()
     }, WiFiEvent_t::ARDUINO_EVENT_WIFI_STA_DISCONNECTED);
 #endif
 
-    server.on("/", HTTP_GET, [](AsyncWebServerRequest *request) {
+    // (after v156d) the routes in flash: the server keeps its own copy of each one, so the plain text was in RAM twice
+    server.on(String(F("/")), HTTP_GET, [](AsyncWebServerRequest *request) {
         //Serial.println(F("sending web page"));
         if (ESP.getFreeHeap() > 10000) {
             AsyncWebServerResponse *response = request->beginResponse(200, "text/html", webui_html, webui_html_len);
@@ -114,7 +184,7 @@ void startWebserver()
         }
     });
 
-    server.on("/sc", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/sc")), HTTP_GET, [](AsyncWebServerRequest *request) {
         if (ESP.getFreeHeap() > 10000) {
             int params = request->params();
             //Serial.print(F("got serial request params: "));
@@ -133,7 +203,7 @@ void startWebserver()
         }
     });
 
-    server.on("/uc", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/uc")), HTTP_GET, [](AsyncWebServerRequest *request) {
         if (ESP.getFreeHeap() > 10000) {
             int params = request->params();
             //Serial.print(F("got user request params: "));
@@ -148,7 +218,7 @@ void startWebserver()
     });
 
     // v54: image commands, /img?<n>, n = 0..9 white balance R/G/B and colour cast U/V (+ and -); 10 = 720p x3 16:9 (v55)
-    server.on("/img", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/img")), HTTP_GET, [](AsyncWebServerRequest *request) {
         if (ESP.getFreeHeap() > 10000 && request->params() > 0) {
             const String n = request->getParam(0)->name();
             const int code = n.toInt();
@@ -170,7 +240,7 @@ void startWebserver()
 
     // (after v111b) numbers typed in the web: /set?hz=<1/10000 Hz> (exact output rate), /set?adc=<PLLAD_MD>, /set?si=<Hz>.
     // Only stored here; the main loop applies them (clockToolsTick), never this callback.
-    server.on("/set", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/set")), HTTP_GET, [](AsyncWebServerRequest *request) {
         if (request->params() > 0) {
             const String k = request->getParam(0)->name();
             const String v = request->getParam(0)->value();
@@ -185,7 +255,7 @@ void startWebserver()
         request->send(200);
     });
 
-    server.on("/wifi/connect", HTTP_POST, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/wifi/connect")), HTTP_POST, [](AsyncWebServerRequest *request) {
         AsyncWebServerResponse *response =
             request->beginResponse(200, "application/json", "true");
         request->send(response);
@@ -244,7 +314,7 @@ void startWebserver()
         userCommand = 'u'; // next loop, set wifi station mode and restart device
     });
 
-    server.on("/bin/slots.bin", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/bin/slots.bin")), HTTP_GET, [](AsyncWebServerRequest *request) {
         if (ESP.getFreeHeap() > 10000) {
             SlotMetaArray slotsObject;
             File slotsBinaryFileRead = LittleFS.open(SLOTS_FILE, "r");
@@ -272,7 +342,7 @@ void startWebserver()
         }
     });
 
-    server.on("/slot/set", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/slot/set")), HTTP_GET, [](AsyncWebServerRequest *request) {
         bool result = false;
 
         if (ESP.getFreeHeap() > 10000) {
@@ -294,7 +364,7 @@ void startWebserver()
         request->send(200, "application/json", result ? "true" : "false");
     });
 
-    server.on("/slot/save", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/slot/save")), HTTP_GET, [](AsyncWebServerRequest *request) {
         bool result = false;
 
         if (ESP.getFreeHeap() > 10000) {
@@ -362,7 +432,7 @@ void startWebserver()
         request->send(200, "application/json", result ? "true" : "false");
     });
 
-    server.on("/slot/remove", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/slot/remove")), HTTP_GET, [](AsyncWebServerRequest *request) {
         bool result = false;
         int params = request->params();
         const AsyncWebParameter *p = request->getParam(0);
@@ -387,15 +457,15 @@ void startWebserver()
                 String slotName = slotsObject.slot[currentSlot].name;
 
                 // remove preset files
-                LittleFS.remove("/preset_ntsc." + String((char)slot));
-                LittleFS.remove("/preset_pal." + String((char)slot));
-                LittleFS.remove("/preset_ntsc_480p." + String((char)slot));
-                LittleFS.remove("/preset_pal_576p." + String((char)slot));
-                LittleFS.remove("/preset_ntsc_720p." + String((char)slot));
-                LittleFS.remove("/preset_ntsc_1080p." + String((char)slot));
-                LittleFS.remove("/preset_medium_res." + String((char)slot));
-                LittleFS.remove("/preset_vga_upscale." + String((char)slot));
-                LittleFS.remove("/preset_unknown." + String((char)slot));
+                LittleFS.remove(String(F("/preset_ntsc.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_pal.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_ntsc_480p.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_pal_576p.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_ntsc_720p.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_ntsc_1080p.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_medium_res.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_vga_upscale.")) + String((char)slot));
+                LittleFS.remove(String(F("/preset_unknown.")) + String((char)slot));
 
                 uint8_t loopCount = 0;
                 uint8_t flag = 1;
@@ -404,15 +474,15 @@ void startWebserver()
                     slot = slotIndexMap[currentSlot + loopCount];
                     nextSlot = slotIndexMap[currentSlot + loopCount + 1];
                     flag = 0;
-                    flag += LittleFS.rename("/preset_ntsc." + String((char)(nextSlot)), "/preset_ntsc." + String((char)slot));
-                    flag += LittleFS.rename("/preset_pal." + String((char)(nextSlot)), "/preset_pal." + String((char)slot));
-                    flag += LittleFS.rename("/preset_ntsc_480p." + String((char)(nextSlot)), "/preset_ntsc_480p." + String((char)slot));
-                    flag += LittleFS.rename("/preset_pal_576p." + String((char)(nextSlot)), "/preset_pal_576p." + String((char)slot));
-                    flag += LittleFS.rename("/preset_ntsc_720p." + String((char)(nextSlot)), "/preset_ntsc_720p." + String((char)slot));
-                    flag += LittleFS.rename("/preset_ntsc_1080p." + String((char)(nextSlot)), "/preset_ntsc_1080p." + String((char)slot));
-                    flag += LittleFS.rename("/preset_medium_res." + String((char)(nextSlot)), "/preset_medium_res." + String((char)slot));
-                    flag += LittleFS.rename("/preset_vga_upscale." + String((char)(nextSlot)), "/preset_vga_upscale." + String((char)slot));
-                    flag += LittleFS.rename("/preset_unknown." + String((char)(nextSlot)), "/preset_unknown." + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_ntsc.")) + String((char)(nextSlot)), String(F("/preset_ntsc.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_pal.")) + String((char)(nextSlot)), String(F("/preset_pal.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_ntsc_480p.")) + String((char)(nextSlot)), String(F("/preset_ntsc_480p.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_pal_576p.")) + String((char)(nextSlot)), String(F("/preset_pal_576p.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_ntsc_720p.")) + String((char)(nextSlot)), String(F("/preset_ntsc_720p.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_ntsc_1080p.")) + String((char)(nextSlot)), String(F("/preset_ntsc_1080p.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_medium_res.")) + String((char)(nextSlot)), String(F("/preset_medium_res.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_vga_upscale.")) + String((char)(nextSlot)), String(F("/preset_vga_upscale.")) + String((char)slot));
+                    flag += LittleFS.rename(String(F("/preset_unknown.")) + String((char)(nextSlot)), String(F("/preset_unknown.")) + String((char)slot));
 
                     slotsObject.slot[currentSlot + loopCount].slot = slotsObject.slot[currentSlot + loopCount + 1].slot;
                     slotsObject.slot[currentSlot + loopCount].presetID = slotsObject.slot[currentSlot + loopCount + 1].presetID;
@@ -429,7 +499,9 @@ void startWebserver()
                 File slotsBinaryFileWrite = LittleFS.open(SLOTS_FILE, "w");
                 slotsBinaryFileWrite.write((byte *)&slotsObject, sizeof(slotsObject));
                 slotsBinaryFileWrite.close();
-                SerialM.println("Preset \"" + slotName + "\" removed");
+                SerialM.print(F("Preset \""));
+                SerialM.print(slotName);
+                SerialM.println(F("\" removed"));
                 result = true;
             }
         }
@@ -438,40 +510,17 @@ void startWebserver()
     });
 
     // [patch web-update] Firmware update from any browser: open http://<ip>/update and pick firmware.bin
-    server.on("/update", HTTP_GET, [](AsyncWebServerRequest *request) {
-        request->send(200, "text/html",
-                      F("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                        "<title>GBS firmware update</title></head><body style='font-family:sans-serif;max-width:30em;margin:2em auto;padding:0 1em'>"
-                        "<h2>GBS firmware update</h2>"
-                        "<p>Choose the <b>firmware.bin</b> built by PlatformIO. The GBS restarts by itself when the upload finishes. "
-                        "Do not switch it off while uploading.</p>"
-                        "<form method='POST' action='/update' enctype='multipart/form-data'>"
-                        "<input type='file' name='firmware' accept='.bin' required><br><br>"
-                        "<input type='submit' value='Upload and update'></form>"
-                        "<hr style='margin:2em 0'>"
-                        "<h3>Restart</h3>"
-                        "<p>Restarts the GBS and nothing else: no data is erased and no firmware is changed.</p>"
-                        "<form method='POST' action='/restart'><input type='submit' value='Restart'></form>"
-                        "<hr style='margin:2em 0'>"
-                        "<h3>Erase saved data</h3>"
-                        "<p>Erases the settings, the saved presets and the saved Wi-Fi network, then restarts the GBS. "
-                        "The firmware itself is kept, so this page keeps working: the GBS comes back with its own network "
-                        "<b>gbscontrol</b> and you can upload a firmware from here.</p>"
-                        "<form method='POST' action='/erase-flash' onsubmit=\"return confirm('Erase all saved data and restart?')\">"
-                        "<input type='submit' value='Erase saved data and restart'></form></body></html>"));
+    server.on(String(F("/update")), HTTP_GET, [](AsyncWebServerRequest *request) {
+        request->send(updPage(request, 200, UPD_PAGE));
     });
 
     // (after v154b) Restart only: nothing is erased or written. Refused while a firmware upload is in progress.
-    server.on("/restart", HTTP_POST, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/restart")), HTTP_POST, [](AsyncWebServerRequest *request) {
         if (webUpdateBusy()) {
-            request->send(409, "text/plain", "A firmware upload is in progress");
+            request->send(updPage(request, 409, UPD_BUSY));
             return;
         }
-        AsyncWebServerResponse *response = request->beginResponse(
-            200, "text/html",
-            F("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-              "<body style='font-family:sans-serif;margin:2em'><h2>Restarting</h2><p>The GBS is restarting. "
-              "Wait a few seconds and <a href='/'>reload the page</a>.</p></body>"));
+        AsyncWebServerResponse *response = updPage(request, 200, UPD_RESTART);
         response->addHeader("Connection", "close");
         request->onDisconnect([]() {
             delay(100);
@@ -480,18 +529,31 @@ void startWebserver()
         request->send(response);
     });
 
-    // (after v148zd) Erase the saved data (settings, presets, Wi-Fi network) without touching the firmware or the radio
-    // calibration, so /update still works afterwards. Refused while a firmware upload is in progress.
-    server.on("/erase-flash", HTTP_POST, [](AsyncWebServerRequest *request) {
+    // (after v156d) The same wipe without the Wi-Fi: the settings and the presets live in LittleFS, the network in the chip's own sector,
+    // which is not touched here. Refused while a firmware upload is in progress.
+    server.on(String(F("/erase-data")), HTTP_POST, [](AsyncWebServerRequest *request) {
         if (webUpdateBusy()) {
-            request->send(409, "text/plain", "A firmware upload is in progress");
+            request->send(updPage(request, 409, UPD_BUSY));
             return;
         }
-        AsyncWebServerResponse *response = request->beginResponse(
-            200, "text/html",
-            F("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-              "<body style='font-family:sans-serif;margin:2em'><h2>Erasing</h2><p>The GBS is restarting with its own network "
-              "<b>gbscontrol</b>. Connect to it and open <b>192.168.4.1/update</b>.</p></body>"));
+        AsyncWebServerResponse *response = updPage(request, 200, UPD_ERASE_DATA);
+        response->addHeader("Connection", "close");
+        request->onDisconnect([]() {
+            delay(100);
+            LittleFS.format();
+            ESP.restart();
+        });
+        request->send(response);
+    });
+
+    // (after v148zd) Erase the saved data (settings, presets, Wi-Fi network) without touching the firmware or the radio
+    // calibration, so /update still works afterwards. Refused while a firmware upload is in progress.
+    server.on(String(F("/erase-flash")), HTTP_POST, [](AsyncWebServerRequest *request) {
+        if (webUpdateBusy()) {
+            request->send(updPage(request, 409, UPD_BUSY));
+            return;
+        }
+        AsyncWebServerResponse *response = updPage(request, 200, UPD_ERASE_ALL);
         response->addHeader("Connection", "close");
         request->onDisconnect([]() {
             delay(100);
@@ -503,7 +565,7 @@ void startWebserver()
     });
 
     // (after v143b) the reason of the last failed upload, read by the web after a failure or a lost connection
-    server.on("/update-why", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/update-why")), HTTP_GET, [](AsyncWebServerRequest *request) {
         String r;
         if (webUpdateWhy[0])
             r = webUpdateWhy;
@@ -516,16 +578,10 @@ void startWebserver()
     });
 
     server.on(
-        "/update", HTTP_POST,
+        String(F("/update")), HTTP_POST,
         [](AsyncWebServerRequest *request) {
             bool ok = webUpdateDone && !webUpdateRejected && !Update.hasError();
-            AsyncWebServerResponse *response = request->beginResponse(
-                200, "text/html",
-                ok ? F("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                       "<body style='font-family:sans-serif;margin:2em'><h2>Update OK</h2><p>The GBS is restarting. Reload the page in about 20 seconds.</p></body>")
-                   : F("<!doctype html><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>"
-                       "<body style='font-family:sans-serif;margin:2em'><h2>Update FAILED</h2><p>The current firmware was not changed. "
-                       "Make sure you picked firmware.bin and try again.</p><p><a href='/update'>Back</a></p></body>"));
+            AsyncWebServerResponse *response = ok ? updPage(request, 200, UPD_OK) : updPage(request, 200, UPD_FAILED);
             response->addHeader("Connection", "close");
             if (ok) {
                 request->onDisconnect([]() {
@@ -554,7 +610,7 @@ void startWebserver()
                 // a valid ESP image starts with 0xE9; refuse anything else before touching flash
                 if (len == 0 || data[0] != 0xE9) {
                     SerialM.println(F("Web update: not a firmware image, refused"));
-                    snprintf(webUpdateWhy, sizeof(webUpdateWhy), "not a firmware image (first byte 0x%02X)", len ? data[0] : 0);
+                    snprintf_P(webUpdateWhy, sizeof(webUpdateWhy), PSTR("not a firmware image (first byte 0x%02X)"), len ? data[0] : 0);
                     webUpdateRejected = true; // mark as rejected
                     webUpdateActive = false;
                     return;
@@ -598,12 +654,12 @@ void startWebserver()
             }
         });
 
-    server.on("/filesystem/upload", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/filesystem/upload")), HTTP_GET, [](AsyncWebServerRequest *request) {
         request->send(200, "application/json", "true");
     });
 
     server.on(
-        "/filesystem/upload", HTTP_POST,
+        String(F("/filesystem/upload")), HTTP_POST,
         [](AsyncWebServerRequest *request) { request->send(200, "application/json", "true"); },
         [](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final) {
             if (!index) {
@@ -621,7 +677,7 @@ void startWebserver()
             }
         });
 
-    server.on("/filesystem/download", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/filesystem/download")), HTTP_GET, [](AsyncWebServerRequest *request) {
         prefsFlush(); // (after v123j) the backup carries what is waiting too
         edgesFlushNow();
         if (ESP.getFreeHeap() > 10000) {
@@ -643,7 +699,7 @@ void startWebserver()
     });
 
     // (after v155f) the total dump: the RAM, borders and position of every mode, one text file made a line at a time
-    server.on("/dump/total", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/dump/total")), HTTP_GET, [](AsyncWebServerRequest *request) {
         prefsFlush(); // what is waiting goes to the flash first
         edgesFlushNow();
         if (ESP.getFreeHeap() <= 10000) {
@@ -660,7 +716,7 @@ void startWebserver()
         request->send(response);
     });
 
-    server.on("/filesystem/dir", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/filesystem/dir")), HTTP_GET, [](AsyncWebServerRequest *request) {
         if (ESP.getFreeHeap() > 10000) {
 #ifdef ESP8266
             Dir dir = LittleFS.openDir("/");
@@ -703,22 +759,24 @@ void startWebserver()
         request->send(200, "application/json", "false");
     });
 
-    server.on("/filesystem/format", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/filesystem/format")), HTTP_GET, [](AsyncWebServerRequest *request) {
         request->send(200, "application/json", LittleFS.format() ? "true" : "false");
     });
 
-    server.on("/wifi/status", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/wifi/status")), HTTP_GET, [](AsyncWebServerRequest *request) {
         WiFiMode_t wifiMode = WiFi.getMode();
         request->send(200, "application/json", wifiMode == WIFI_AP ? "{\"mode\":\"ap\"}" : "{\"mode\":\"sta\",\"ssid\":\"" + WiFi.SSID() + "\"}");
     });
 
     // (after v148zo) the status bar over HTTP: the page asks here when the web socket is down, and keeps working. The HTTP
     // server is asynchronous, so it answers even while the loop is busy loading a mode, which is what the socket cannot do
-    server.on("/status", HTTP_GET, [](AsyncWebServerRequest *request) {
-        request->send(200, "text/plain", statusBarText());
+    server.on(String(F("/status")), HTTP_GET, [](AsyncWebServerRequest *request) {
+        // (after v156c) sent straight from the bar's own buffer: the String overload copied it (up to 1.3 KB) just when memory is short
+        const char *bar = statusBarText();
+        request->send(request->beginResponse(200, "text/plain", (const uint8_t *)bar, strlen(bar)));
     });
 
-    server.on("/gbs/restore-filters", HTTP_GET, [](AsyncWebServerRequest *request) {
+    server.on(String(F("/gbs/restore-filters")), HTTP_GET, [](AsyncWebServerRequest *request) {
         SlotMetaArray slotsObject;
         File slotsBinaryFileRead = LittleFS.open(SLOTS_FILE, "r");
         bool result = false;
@@ -810,7 +868,7 @@ void startWebserver()
 
             pingLastTime = millis() - 900; // produce a fast stream of pings if connection is good
         } else {
-            Serial.printf("Request timed out.\n");
+            Serial.print(F("Request timed out.\n"));
         }
 
         // Return true to continue the ping sequence.
@@ -850,7 +908,8 @@ void initUpdateOTA()
 
         // NOTE: if updating LittleFS this would be the place to unmount LittleFS using LittleFS.end()
         LittleFS.end();
-        SerialM.println("Start updating " + type);
+        SerialM.print(F("Start updating "));
+        SerialM.println(type);
     });
     ArduinoOTA.onEnd([]() {
         SerialM.println(F("\nEnd"));

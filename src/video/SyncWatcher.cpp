@@ -330,7 +330,7 @@ void syncFinishSetup()
             }
             GBS::TEST_BUS_SEL::write(debugRegBackup);
             GBS::PAD_BOUT_EN::write(debugPinBackup);
-            SerialM.println(F("[3x4x-v155l] auto gain: one pass while locking"));
+            SerialM.println(F("[3x4x-v156e] auto gain: one pass while locking"));
         }
     }
 }
@@ -343,7 +343,7 @@ void syncAutoLockRearm()
     rto->clampPositionIsSet = false;
     rto->continousStableCounter = 0;
     autoLockGraceUntil = millis() + 1200;
-    SerialM.println(F("[3x4x-v155l] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
+    SerialM.println(F("[3x4x-v156e] auto-lock re-armed: coast, phase and clamp let go, counting again from zero"));
 }
 
 // v66: hands-free attempts. While auto-retry is on, a locked state is let go again after a few seconds so the next
@@ -359,7 +359,7 @@ void syncAutoRetryTick()
     autoRetryAt = 0;
     rto->syncWatcherEnabled = true;
     syncAutoLockRearm();
-    SerialM.println(F("[3x4x-v155l] auto-retry: next attempt"));
+    SerialM.println(F("[3x4x-v156e] auto-retry: next attempt"));
 }
 
 void runSyncWatcher()
@@ -417,7 +417,7 @@ void runSyncWatcher()
                 stormCount = 0;
                 stormCooldown = millis();
                 reloadPending = false;
-                SerialM.println(F("[3x4x-v155l] sync jumping (4 losses in 15 s): writing the sync"));
+                SerialM.println(F("[3x4x-v156e] sync jumping (4 losses in 15 s): writing the sync"));
                 // the saved state, or with nothing saved the recipe of the «receta de prueba» button (only ODV consoles get here)
                 if (!syncPresetReapply())
                     syncPresetApplyOdvRecipeTest();
@@ -434,7 +434,7 @@ void runSyncWatcher()
             } else if (millis() - stableSince > 1500) {
                 reloadPending = false;
                 syncPresetReapply();
-                SerialM.println(F("[3x4x-v155l] sync lost and back: the sync in force written again"));
+                SerialM.println(F("[3x4x-v156e] sync lost and back: the sync in force written again"));
             }
         }
     }
@@ -478,7 +478,7 @@ void runSyncWatcher()
                             setCsVsStart(thisStableLineCount - 9);
                         }
 
-                        Serial.printf("HDBypass CsVsSt: %d\n", getCsVsStart());
+                        Serial.printf_P(PSTR("HDBypass CsVsSt: %d\n"), getCsVsStart());
                         delay(150);
                     }
                 }
@@ -977,7 +977,7 @@ void runSyncWatcher()
                 if (uopt->autoRetrySync) {
                     autoRetryAt = millis() + 3500; // v66: hands-free attempts, so only watching and capturing is left
                 }
-                SerialM.print(F("[3x4x-v155l] auto-lock: sync watcher paused at "));
+                SerialM.print(F("[3x4x-v156e] auto-lock: sync watcher paused at "));
                 SerialM.print(want);
                 SerialM.println(F(" stable reads (the watcher kept quiet while counting). Press SyncWatcher to try again from a clean state; nothing is detected while it is paused"));
             }
@@ -1028,7 +1028,7 @@ void runSyncWatcher()
                                 }
                                 enableMotionAdaptDeinterlace();
                                 // (after v107y) say it when the firmware switches it by itself
-                                SerialM.print(F("[3x4x-v155l] motion adaptive ON (vp "));
+                                SerialM.print(F("[3x4x-v156e] motion adaptive ON (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {
@@ -1052,7 +1052,7 @@ void runSyncWatcher()
                             if (uopt->deintMode == 0 && rto->motionAdaptiveDeinterlaceActive && !deintWeaveHold) {
                                 disableMotionAdaptDeinterlace();
                                 // (after v107y) and when it switches it off by itself
-                                SerialM.print(F("[3x4x-v155l] motion adaptive OFF (vp "));
+                                SerialM.print(F("[3x4x-v156e] motion adaptive OFF (vp "));
                                 SerialM.print(VPERIOD_IF);
                                 SerialM.println(')');
                                 if (timingAdjustDelay == 0) {

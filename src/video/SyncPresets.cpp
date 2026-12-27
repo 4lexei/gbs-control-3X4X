@@ -213,7 +213,7 @@ void syncPresetsLoad()
     f.close();
     for (uint8_t s = 0; s < SYNC_PRESET_SLOTS; s++) {
         if (slots[s].valid) {
-            SerialM.print(F("[3x4x-v155l] sync state saved for "));
+            SerialM.print(F("[3x4x-v156e] sync state saved for "));
             SerialM.println(slotName(s));
         }
     }
@@ -248,7 +248,7 @@ void syncPresetCaptureNow()
     p.clampWasSet = rto->clampPositionIsSet ? 1 : 0;
     rto->syncPresetActive = true; // v70: from now on the recovery leaves these values alone
     saveToFile();
-    SerialM.print(F("[3x4x-v155l] sync state captured for "));
+    SerialM.print(F("[3x4x-v156e] sync state captured for "));
     SerialM.print(slotName(s));
     SerialM.print(F(": SOG level "));
     SerialM.print(p.sogLevel);
@@ -266,7 +266,7 @@ void syncPresetCaptureNow()
     SerialM.print(p.phaseADC);
     SerialM.println(F(". It is written back after every preset load"));
     // (after v123g) every stored field, in file order, so it can be handed over to be built in as the default
-    SerialM.print(F("[3x4x-v155l] sync state, all fields: "));
+    SerialM.print(F("[3x4x-v156e] sync state, all fields: "));
     const uint8_t *b = (const uint8_t *)&p;
     for (uint8_t i = 0; i < SYNC_PRESET_FIELDS; i++) {
         if (i)
@@ -299,7 +299,7 @@ void syncPresetApply(bool quiet)
     const SyncPreset &p = slots[s];
     if (!p.valid) {
         if (!quiet) {
-            SerialM.print(F("[3x4x-v155l] no sync state saved for "));
+            SerialM.print(F("[3x4x-v156e] no sync state saved for "));
             SerialM.println(slotName(s));
         }
         return;
@@ -313,7 +313,7 @@ void syncPresetApply(bool quiet)
     rto->syncPresetActive = true; // (after v148n) before the latch below: a saved sync state keeps its own ADC phase (no console default over it)
     setAndUpdateSogLevel(rto->currentLevelSOG); // re-latches SP / ADPLL with the phase above
     rto->phaseIsSet = true;                     // do not search for a phase over the captured one
-    SerialM.print(F("[3x4x-v155l] sync state written for "));
+    SerialM.print(F("[3x4x-v156e] sync state written for "));
     SerialM.print(slotName(s));
     SerialM.print(F(": SOG level "));
     SerialM.print(p.sogLevel);
@@ -333,7 +333,7 @@ void syncPresetClear()
     memset(&slots[s], 0, sizeof(SyncPreset));
     rto->syncPresetActive = false;
     saveToFile();
-    SerialM.print(F("[3x4x-v155l] sync state removed for "));
+    SerialM.print(F("[3x4x-v156e] sync state removed for "));
     SerialM.println(slotName(s));
 }
 
@@ -341,7 +341,7 @@ void syncPresetPrintSaved()
 {
     const uint8_t s = activeSlot();
     const SyncPreset &p = slots[s];
-    SerialM.print(F("[3x4x-v155l] saved sync state for "));
+    SerialM.print(F("[3x4x-v156e] saved sync state for "));
     SerialM.print(slotName(s));
     if (!p.valid) {
         SerialM.println(F(": none"));
@@ -401,7 +401,7 @@ void syncPresetApplyOdvRecipe60()
         rto->phaseIsSet = true;
         rto->syncPresetActive = true;
         syncFinishSetup();
-        SerialM.println(F("[3x4x-v155l] ODV 60 Hz recipe written (the Bonk capture): SOG 14, coast 16/256, pulse ignore 2, H protect 1, phase 11/16"));
+        SerialM.println(F("[3x4x-v156e] ODV 60 Hz recipe written (the Bonk capture): SOG 14, coast 16/256, pulse ignore 2, H protect 1, phase 11/16"));
     }
 }
 
@@ -460,7 +460,7 @@ void syncPresetApplyOdvRecipeTest()
     rto->phaseIsSet = true;
     rto->syncPresetActive = true;
     syncFinishSetup();
-    SerialM.println(F("[3x4x-v155l] TEST recipe written: the 60 Hz one with pre/post coast 9/9 and pulse ignore 51 (SOG 14, coast 16/256, H protect 1, phase 11/16)"));
+    SerialM.println(F("[3x4x-v156e] TEST recipe written: the 60 Hz one with pre/post coast 9/9 and pulse ignore 51 (SOG 14, coast 16/256, H protect 1, phase 11/16)"));
 }
 
 void syncPresetApplyOdvRecipe()
@@ -476,7 +476,7 @@ void syncPresetApplyOdvRecipe()
     writeState(14, 16, 256, 9, 9, 51, GBS::SP_H_PROTECT::read(), GBS::SP_NO_COAST_REG::read(), false, false);
     rto->syncPresetActive = true;
     syncFinishSetup();
-    SerialM.println(F("[3x4x-v155l] ODV recipe written: SOG level 14, coast 16/256 unfixed, pulse ignore 51. Capture it if the picture comes out right"));
+    SerialM.println(F("[3x4x-v156e] ODV recipe written: SOG level 14, coast 16/256 unfixed, pulse ignore 51. Capture it if the picture comes out right"));
 }
 
 // (after v140l) THE SYNC IN FORCE, WRITTEN AGAIN. The profile's saved state first; if there is none, the recipe button that

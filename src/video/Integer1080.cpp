@@ -584,7 +584,7 @@ bool integer1080ClockLive(bool narrow)
     updateClampPosition();
     updateCoastPosition(0);
     uopt->integer1080Narrow = narrow ? 1 : 0;
-    SerialM.print(F("[3x4x-v155l] 1080p x4: ADC clock "));
+    SerialM.print(F("[3x4x-v156e] 1080p x4: ADC clock "));
     SerialM.print(md);
     SerialM.println(narrow ? F(" (80 %, 256 px) changed in place, no reload") : F(" (normal) changed in place, no reload"));
     return true;
@@ -647,7 +647,7 @@ static void md43Measured(uint16_t nativeWidth)
         GBS::VDS_DIS_VB_SP::write(40);
         GBS::IF_VB_ST::write(pal ? 90 : 38); // (after v127g) the two 4:3 dumps: 38/40 (PAL + 52)
         GBS::IF_VB_SP::write(pal ? 92 : 40);
-        SerialM.print(F("[3x4x-v155l] 1080p x5 | 4:3 | SNES | "));
+        SerialM.print(F("[3x4x-v156e] 1080p x5 | 4:3 | SNES | "));
         SerialM.println(w256 ? F("256 px, the measured placement") : F("CRT, the measured placement"));
         return;
     }
@@ -695,7 +695,7 @@ static void md43Measured(uint16_t nativeWidth)
         GBS::VDS_DIS_VB_SP::write(pal ? 42 : 40);
         GBS::IF_VB_ST::write(pal ? 90 : 38);
         GBS::IF_VB_SP::write(pal ? 92 : 40);
-        SerialM.print(F("[3x4x-v155l] 1080p x5 | 4:3 | Mega Drive "));
+        SerialM.print(F("[3x4x-v156e] 1080p x5 | 4:3 | Mega Drive "));
         SerialM.print(pal ? F("PAL | ") : F("NTSC | "));
         SerialM.println(w256 ? F("256 px, calculated placement") : F("320 px, calculated placement"));
         return;
@@ -766,7 +766,7 @@ static void md43Measured(uint16_t nativeWidth)
             GBS::IF_HB_ST2::write(w256 ? 844 : 896);
             GBS::IF_HB_SP2::write(104);
         }
-        SerialM.print(F("[3x4x-v155l] 1080p x4 | 4:3 | SNES | "));
+        SerialM.print(F("[3x4x-v156e] 1080p x4 | 4:3 | SNES | "));
         SerialM.println(w256 ? F("256 px, the measured placement") : F("CRT, the measured placement"));
         return;
     }
@@ -796,7 +796,7 @@ static void md43Measured(uint16_t nativeWidth)
     GBS::VDS_VB_SP::write(pal ? 82 : 96);
     GBS::IF_VB_ST::write(pal ? 59 : 12);
     GBS::IF_VB_SP::write(pal ? 61 : 14);
-    SerialM.print(F("[3x4x-v155l] 1080p x4 | 4:3 | Mega Drive "));
+    SerialM.print(F("[3x4x-v156e] 1080p x4 | 4:3 | Mega Drive "));
     SerialM.print(pal ? F("PAL | ") : F("NTSC | "));
     SerialM.println(w256 ? F("256 px, whole pixels once the set is in 4:3 | measured placement")
                          : F("320 px (a 256 px game at its CRT size) | measured placement"));
@@ -836,7 +836,7 @@ static void dcVga2x2()
     GBS::VDS_VB_SP::write(65);
     GBS::IF_VB_ST::write(12);
     GBS::IF_VB_SP::write(14);
-    SerialM.print(F("[3x4x-v155l] 1080p | 16:9 | Dreamcast VGA | 2 x 2 | ADC clock "));
+    SerialM.print(F("[3x4x-v156e] 1080p | 16:9 | Dreamcast VGA | 2 x 2 | ADC clock "));
     SerialM.print(dcVgaStockMd);
     SerialM.print(F(" -> "));
     SerialM.print(md);
@@ -872,8 +872,8 @@ static void dcVga720()
     GBS::IF_VB_SP::write(29);
     GBS::IF_HB_ST2::write(w43 ? 51 : 72); // 16:9: the centring with Sonic, 14:49 (was 78 / 174)
     GBS::IF_HB_SP2::write(w43 ? 147 : 168);
-    SerialM.println(w43 ? F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast VGA | 2 columns x 1.5 lines, the whole width | measured placement")
-                        : F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast VGA | 1.5 columns x 1.5 lines | measured placement"));
+    SerialM.println(w43 ? F("[3x4x-v156e] 720p x3 | 4:3 | Dreamcast VGA | 2 columns x 1.5 lines, the whole width | measured placement")
+                        : F("[3x4x-v156e] 720p x3 | 16:9 | Dreamcast VGA | 1.5 columns x 1.5 lines | measured placement"));
 }
 
 void dcVga1080Apply()
@@ -906,7 +906,7 @@ void dcVga1080Apply()
     GBS::IF_HB_SP2::write(185);
     GBS::IF_HSYNC_RST::write(1279); // Rama's own, in case a 2 x 2 was on before
     GBS::IF_LINE_SP::write(1344);
-    SerialM.println(F("[3x4x-v155l] 1080p | 4:3 | Dreamcast VGA | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider | measured placement"));
+    SerialM.println(F("[3x4x-v156e] 1080p | 4:3 | Dreamcast VGA | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider | measured placement"));
 }
 
 // His measured states, written absolute on top of whatever the mode's own path placed (the Dreamcast places as the
@@ -941,51 +941,51 @@ static bool dc1080Measured()
 {
     const uint8_t dc = dcSignal();
     const bool x5 = (uopt->integer1080 == 4);
-    const char *what = nullptr;
+    const __FlashStringHelper *what = nullptr;
     if (dc == 1 && !x5) {
         // 240p, 1080p x4: 4 x 4, the whole 320 x 240 (the final state of 23:40, HScale 1021 = 4.000 columns)
         // (2026-11-17 13:52) the edge for it: window 1318 / 374 wide, 1070 / 75 high (was 1325 / 349, 1066 / 97); memory
         // window start 1318 (was 1314)
         writeDc1080(DcPlace{1021, 512, 1318, 264, 1318, 374, 1070, 75, 94, 96, 16, 18, 236}, false);
-        what = "240p | 4 x 4, the 240 lines whole";
+        what = F("240p | 4 x 4, the 240 lines whole");
     } else if (dc == 1 && x5) {
         // 240p, 1080p x5: HScale 816 = 5.0007 columns, VScale 409 = 5 lines, 216 of the 240 lines (measured on the SNES
         // path, same placement as this one at 320 px; no final framing of the yet)
         // (2026-11-17 14:12) the final framing: window 1432 / 258, memory start 1432, capture start 254 (was 1443 / 265,
         // 1443, 246)
         writeDc1080(DcPlace{816, 409, 1432, 142, 1432, 258, 1125, 40, 28, 30, 39, 41, 254}, false);
-        what = "240p | 5 x 5, 216 of the 240 lines (experimental)";
+        what = F("240p | 5 x 5, 216 of the 240 lines (experimental)");
     } else if (dc == 2 && !x5) {
         // 288p, 1080p x4: HScale 1010 = 4.000 columns (64 px cells, 1280 px frame), the 264 lines whole (1056)
         writeDc1080(DcPlace{1010, 512, 1201, 155, 1201, 327, 1120, 7, 33, 35, 45, 47, 116}, true);
-        what = "288p | 4 x 4, the 264 lines whole";
+        what = F("288p | 4 x 4, the 264 lines whole");
     } else if (dc == 3 && !x5 && uopt->integer1080Wide) {
         // 480i, «4:3», the concept (2026-11-17): the 16:9 picture (2 x 2) with the SAME HEIGHT and 4/3 wider, so a set in
         // 4:3 shows the 16:9 picture exactly and a 16:9 set shows the anamorphic games in their shape. His state of 13:00
         // on this mode: HScale 766 = 2.666 columns (42.66 px per 16 px cell; 4/3 of 2 is 2.667), frame 106..1812 = 1707,
         // centred at 959; VScale 512 = 2 lines, 960. It replaces the 2.25-line full screen (681 / 455) of 22:54.
         writeDc1080(DcPlace{766, 512, 1466, 126, 1466, 221, 1084, 113, 94, 96, 8, 10, 295}, false);
-        what = "480i | 4:3 | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider";
+        what = F("480i | 4:3 | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider");
     } else if (dc == 3 && !x5) {
         // 480i, «16:9»: 2 x 2 exact, 1280 x 960 with bands (the centred state of 22:44)
         writeDc1080(DcPlace{1021, 512, 1312, 258, 1312, 377, 1084, 115, 94, 96, 8, 10, 228}, false);
-        what = "480i | 16:9 | 2 x 2, 1280 x 960";
+        what = F("480i | 16:9 | 2 x 2, 1280 x 960");
     } else if (dc == 4 && !x5 && uopt->integer1080Wide) {
         // 576i, «4:3», the concept (the 16:9 picture, same height, 4/3 wider). His state of 2026-11-17 13:07 on this mode:
         // HScale 758 = 2.664 columns (42.63 px per 16 px cell), frame 106..1812, centred; VScale 512 = 2 lines, the 480
         // lines at 60..1019. It replaces the stock-preset full screen (674 / 455) of 03:05.
         writeDc1080(DcPlace{758, 512, 1359, 1385, 1319, 114, 1120, 7, 80, 82, 60, 62, 76}, true);
-        what = "576i | 4:3 | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider";
+        what = F("576i | 4:3 | 2.67 columns x 2 lines, the 16:9 picture 4/3 wider");
     } else if (dc == 4 && !x5) {
         // 576i, «16:9»: 2 x 2 exact, the 480 lines the Dreamcast draws (the dump of 23:06)
         // (2026-11-17) the vertical of the 4:3 (IF VB 60 / 62, window 1120 / 7), so switching the two
         // shapes does not make the picture jump up and down
         writeDc1080(DcPlace{1011, 512, 1218, 151, 1229, 331, 1120, 7, 80, 82, 60, 62, 112}, true);
-        what = "576i | 16:9 | 2 x 2, 1280 x 960";
+        what = F("576i | 16:9 | 2 x 2, 1280 x 960");
     }
     if (!what)
         return false;
-    SerialM.print(F("[3x4x-v155l] 1080p | Dreamcast "));
+    SerialM.print(F("[3x4x-v156e] 1080p | Dreamcast "));
     SerialM.print(what);
     SerialM.println(F(" | measured placement"));
     return true;
@@ -1071,7 +1071,7 @@ static void gc1080Write(bool x5)
         GBS::IF_VB_SP::write(x5 ? (tv ? 49 : 50) : 28);
         GBS::IF_HBIN_ST::write(0);
         GBS::IF_HBIN_SP::write(x5 ? (tv ? 279 : 171) : (tv ? 125 : 113));
-        SerialM.println(F("[3x4x-v155l] GameCube at 31 kHz: the v140k 1080p state"));
+        SerialM.println(F("[3x4x-v156e] GameCube at 31 kHz: the v140k 1080p state"));
         return;
     }
     const bool c2562 = x5 && tv;
@@ -1090,7 +1090,7 @@ static void gc1080Write(bool x5)
     GBS::IF_VB_SP::write(x5 ? (tv ? 53 : 55) : 31);
     GBS::IF_HBIN_ST::write(0);
     GBS::IF_HBIN_SP::write(x5 ? (tv ? 293 : 121) : (tv ? 97 : 123));
-    SerialM.println(x5 ? (tv ? F("[3x4x-v155l] 1080p x5 | 4:3 | GameCube") : F("[3x4x-v155l] 1080p x5 | 16:9 | GameCube")) : (tv ? F("[3x4x-v155l] 1080p x4 | 4:3 | GameCube") : F("[3x4x-v155l] 1080p x4 | 16:9 | GameCube")));
+    SerialM.println(x5 ? (tv ? F("[3x4x-v156e] 1080p x5 | 4:3 | GameCube") : F("[3x4x-v156e] 1080p x5 | 16:9 | GameCube")) : (tv ? F("[3x4x-v156e] 1080p x4 | 4:3 | GameCube") : F("[3x4x-v156e] 1080p x4 | 16:9 | GameCube")));
 }
 
 static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see integer1080Apply() at the end
@@ -1133,7 +1133,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
     // and the PC Engine in PAL, which keep behaving exactly as they did.
     if (rto->presetID == 0x15 && snesProfile() && !pceProfile()) {
         const uint8_t step = uopt->sizeStep;
-        const char *label = "square";
+        const __FlashStringHelper *label = F("square");
         // v93: THE MEMORY FIRST, THE PLACEMENT AFTERWARDS. This is the rule the whole 1080p PAL path was breaking. The clock
         // and the phase move the picture, and a ResetSDRAM disturbs it, so whatever is written before them does not survive.
         // The load wrote the placement and then reset the SDRAM twice on top of it (once in the load itself, once in the
@@ -1159,18 +1159,18 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                 // why those two steps looked as if they had never been created.
                 case 1: // CRT, pixel 1.168. 875 glitches on every memory setting tried; 874 is clean on the feedback clock
                         hs = 874; hbst = 1184; hbsp = 85; dst = 1270; dsp = 226; hbin = 126;
-                        label = "16:9 | fills the height, a few lines cropped | CRT shape, as a TV showed it"; break;
+                        label = F("16:9 | fills the height, a few lines cropped | CRT shape, as a TV showed it"); break;
                 case 2: // v92: wide, pixel 1.33, measured at 02:16. HB_SP is past HB_ST here: at this width the blanking
                         // window wraps round the end of the line, which is normal for the widest states and must be written
                         // as it stands, not "corrected". Feedback clock and phase 12, the same pair as the CRT step.
                         // v107m: the border of 2026-11-12 10:39 for the garbage on the right (it had been left out when the
                         // measurement was taken): HB_ST and DIS_HB_ST both pulled in to 1311, the relation that keeps these modes clean.
                         hs = 765; hbst = 1311; hbsp = 1412; dst = 1311; dsp = 184; hbin = 88;
-                        label = "16:9 | fills the height, a few lines cropped | wider than a CRT"; break;
+                        label = F("16:9 | fills the height, a few lines cropped | wider than a CRT"); break;
                 case 3: // v92: fill, 7.50 columns, 1920 px exactly, measured at 02:22. The hardest one of the four: the memory had
                         // to be hunted down to 129 MHz with phase 8, and the blanking window wraps here as well.
                         hs = 680; hbst = 1323; hbsp = 1339; dst = 1403; dsp = 120; hbin = 107;
-                        label = "16:9 | fills the height, a few lines cropped | fills the screen width"; break;
+                        label = F("16:9 | fills the height, a few lines cropped | fills the screen width"); break;
                 default: // square, pixel 1.00
                         // v99: re-centred at 12:55 because the mode was showing a lot of garbage. the dump is headed
                         // "step 4/4 fill", but with the scaler bypassed every step rendered the unscaled picture, which is
@@ -1179,7 +1179,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                         // it was on step 4). This entry keeps 185 / 13, its own pair for the square: if it comes up dirty,
                         // 129 / 8 is the first thing to try, since that is what was running when it was centred.
                         hs = 1023; hbst = 1171; hbsp = 166; dst = 1171; dsp = 320; hbin = 107;
-                        label = "16:9 | fills the height, a few lines cropped | square pixels, sharpest"; break;
+                        label = F("16:9 | fills the height, a few lines cropped | square pixels, sharpest"); break;
             }
             GBS::VDS_HSCALE::write(hs);
             // v99: and TURN THE SCALER BACK ON. HScale 1023 is not a ceiling, it is the value at which VideoScaling.cpp sets
@@ -1224,7 +1224,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                 GBS::VDS_DIS_VB_SP::write(40);
                 GBS::IF_VB_ST::write(91);
                 GBS::IF_VB_SP::write(93);
-                label = "16:9 | fills the height, a few lines cropped | 256 px, the PAL one";
+                label = F("16:9 | fills the height, a few lines cropped | 256 px, the PAL one");
             } else if (step == 1) {
                 GBS::VDS_HSCALE::write(818);
                 GBS::VDS_HSCALE_BYPS::write(0);
@@ -1239,7 +1239,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                 GBS::VDS_DIS_VB_SP::write(40);
                 GBS::IF_VB_ST::write(91);
                 GBS::IF_VB_SP::write(93);
-                label = "16:9 | fills the height, a few lines cropped | CRT, the NTSC one carried over";
+                label = F("16:9 | fills the height, a few lines cropped | CRT, the NTSC one carried over");
             }
         } else {
             // 1080p x4: only two steps are measured. 256 px = 4.005 col x 4.000 lines, square and whole; 320 px = 5.005 col
@@ -1283,19 +1283,19 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
             if (step == 1) {
                 GBS::VDS_HSCALE::write(879);
                 GBS::VDS_HSCALE_BYPS::write(0);
-                label = "16:9 | whole picture | CRT shape, as a TV showed it";
+                label = F("16:9 | whole picture | CRT shape, as a TV showed it");
             } else if (step == 2) {
                 GBS::VDS_HSCALE::write(769);
                 GBS::VDS_HSCALE_BYPS::write(0);
-                label = "16:9 | whole picture | wider than a CRT";
+                label = F("16:9 | whole picture | wider than a CRT");
             } else if (step == 3) {
                 GBS::VDS_HSCALE::write(547);
                 GBS::VDS_HSCALE_BYPS::write(0);
-                label = "16:9 | whole picture | fills the screen width";
+                label = F("16:9 | whole picture | fills the screen width");
             } else {
                 GBS::VDS_HSCALE::write(1023);
                 GBS::VDS_HSCALE_BYPS::write(1); // 1023 = bypass, which is the state the square step was measured in
-                label = "16:9 | whole picture | square pixels, sharpest";
+                label = F("16:9 | whole picture | square pixels, sharpest");
             }
             // the repair of 01:51, made with the memory already at the clock and phase this mode loads. The three steps
             // above start from this same window on purpose.
@@ -1378,7 +1378,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                 GBS::IF_LINE_SP::write(963);
                 GBS::IF_HB_ST2::write(844);
                 GBS::IF_HB_SP2::write(104);
-                label = "16:9 | whole picture | 256 px, the NTSC one carried over";
+                label = F("16:9 | whole picture | 256 px, the NTSC one carried over");
             } else if (step == 1) {
                 // (after v127p) THE PAL SNES 1080p x4 16:9 CRT, dump of 2026-11-25 15:05 (1280 x 960, 5 columns): ADC 1900,
                 // HScale 872, HB 1436/230, DIS HB 1170/325, HBIN 214, DIS VB 1062/100, IF VB 68/70, IF line 956/1021,
@@ -1404,14 +1404,14 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
                 GBS::IF_LINE_SP::write(1021);
                 GBS::IF_HB_ST2::write(844);
                 GBS::IF_HB_SP2::write(104);
-                label = "16:9 | whole picture | CRT, the NTSC one carried over";
+                label = F("16:9 | whole picture | CRT, the NTSC one carried over");
             }
         }
         // v92: the memory settings belong to the STEP, so they have to be written on every step change, not only after a
         // preset load: switching steps does not reload the preset, so the CRT step used to arrive with the square step's
         // clock still in the chip. v93 moved that write to the TOP of this block, before the windows, for the reason given
         // there. Nothing may touch the memory from here on.
-        SerialM.print(F("[3x4x-v155l] 1080p x"));
+        SerialM.print(F("[3x4x-v156e] 1080p x"));
         SerialM.print(x5 ? 5 : 4);
         SerialM.print(F(" PAL | step "));
         SerialM.print(step + 1);
@@ -1587,7 +1587,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
         GBS::VDS_DIS_VB_SP::write(40);
         GBS::IF_VB_ST::write(39);
         GBS::IF_VB_SP::write(41);
-        SerialM.print(F("[3x4x-v155l] 1080p x5 SNES: the border ("));
+        SerialM.print(F("[3x4x-v156e] 1080p x5 SNES: the border ("));
         SerialM.print(nativeWidth == 256 ? F("256 px button") : F("320 px button"));
         SerialM.println(')');
     }
@@ -1615,7 +1615,7 @@ static void integer1080ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see i
             GBS::IF_VB_ST::write(16);
             GBS::IF_VB_SP::write(18);
         }
-        SerialM.print(F("[3x4x-v155l] 1080p x4 SNES: the border ("));
+        SerialM.print(F("[3x4x-v156e] 1080p x4 SNES: the border ("));
         SerialM.print(narrow ? F("256 px button") : F("320 px button"));
         SerialM.println(')');
     }
@@ -1681,7 +1681,7 @@ static bool dc720Measured()
         // capture = 63.9 output px), the 320 px frame across the whole 1280; 3 lines exact, 240 of the 264 lines shown.
         // The memory window wraps round the line (2120 / 2136), as left.
         write720(Mode720{530, 683, 2120, 2136, 2136, 344, 748, 26, 72, 74, 16});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 288p | 4 x 3, the whole width, 240 of the 264 lines | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 4:3 | Dreamcast 288p | 4 x 3, the whole width, 240 of the 264 lines | measured placement"));
         return true;
     }
     if (dcSignal() == 4 && uopt->integer720 == 1) {
@@ -1690,7 +1690,7 @@ static bool dc720Measured()
         // whole), the 480 lines in the 720. His idea of the 720p x3 «4:3», for the interlaced signal.
         // IF VB 64 / 66: the correction of 03:11, the picture one input line up (62 / 64 in the measured capture)
         write720(Mode720{530, 683, 2117, 2133, 2131, 344, 745, 26, 64, 66, 22});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 576i | 2 columns x 1.5 lines, the whole width | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 4:3 | Dreamcast 576i | 2 columns x 1.5 lines, the whole width | measured placement"));
         return true;
     }
     if (dcSignal() == 3 && uopt->integer720 == 1) {
@@ -1698,40 +1698,40 @@ static bool dc720Measured()
         // = 2.003 columns (64.1 output px per 32 px, within the reading error; the same 480 gave 4.000 exact in 240p),
         // the whole width; 1.5 lines per line, the 480 lines in the 720. The window and capture start are hand-made.
         write720(Mode720{480, 683, 2284, 132, 2320, 338, 745, 25, 12, 14, 138});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 480i | 2 columns x 1.5 lines, the whole width | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 4:3 | Dreamcast 480i | 2 columns x 1.5 lines, the whole width | measured placement"));
         return true;
     }
     if (dcSignal() == 3 && uopt->integer720 == 4) {
         // 480i, 720p 16:9, the dump of 2026-11-17 14:00: HScale 640 = 1.501 columns (36.03 per 16 px cell in the 1080 capture
         // of the 720p = 24.0 output px), frame 960 px centred; 1.5 lines, the same height as the 4:3
         write720(Mode720{640, 683, 2018, 402, 2018, 610, 745, 25, 12, 14, 122});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 480i | 1.5 columns x 1.5 lines | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 16:9 | Dreamcast 480i | 1.5 columns x 1.5 lines | measured placement"));
         return true;
     }
     if (dcSignal() == 4 && uopt->integer720 == 4) {
         // 576i, 720p 16:9, the dump of 2026-11-17 14:09 (no capture): HScale 707 = 530 (2.000 columns, measured) x 4/3,
         // so 1.5 columns; the same height and capture start (IF VB 64 / 66) as the 4:3
         write720(Mode720{707, 683, 1813, 358, 1813, 546, 745, 26, 64, 66, 154});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 576i | 1.5 columns x 1.5 lines | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 16:9 | Dreamcast 576i | 1.5 columns x 1.5 lines | measured placement"));
         return true;
     }
     if (dcSignal() == 2 && uopt->integer720 == 4) {
         // 288p, 720p x3 16:9, the dump of 01:25: HScale 706 = 3.000 columns (every cell 96 in the 2560 capture = 48
         // output px), frame 960 px centred at 639.3 of 1280; 3 lines exact, 240 of the 264 lines shown
         write720(Mode720{706, 683, 1808, 312, 1817, 552, 748, 26, 72, 74, 86});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 288p | 3 x 3, 240 of the 264 lines | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 16:9 | Dreamcast 288p | 3 x 3, 240 of the 264 lines | measured placement"));
         return true;
     }
     if (dcSignal() != 1)
         return false;
     if (uopt->integer720 == 4) {
         write720(Mode720{640, 683, 2017, 410, 2032, 608, 745, 25, 12, 14, 128});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 16:9 | Dreamcast 240p | 3 x 3 | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 16:9 | Dreamcast 240p | 3 x 3 | measured placement"));
         return true;
     }
     if (uopt->integer720 == 1) {
         write720(Mode720{480, 683, 2284, 132, 2320, 338, 745, 25, 12, 14, 134});
-        SerialM.println(F("[3x4x-v155l] 720p x3 | 4:3 | Dreamcast 240p | 4 x 3, the whole width | measured placement"));
+        SerialM.println(F("[3x4x-v156e] 720p x3 | 4:3 | Dreamcast 240p | 4 x 3, the whole width | measured placement"));
         return true;
     }
     return false;
@@ -1900,8 +1900,8 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         // vertical (VScale 512, IF VB 126 / 128), which is how you can tell they are measured and not constructed.
         //   x4: step 0 = HScale 672 (256 button), step 1 = HScale 404 (320 button). Steps 2 and 3 not measured.
         //   x5: step 0 = HScale 538 (256 button), step 1 = HScale 461 (320 button). No steps 2 and 3 (v107f).
-        const char *vwhat = pal169 ? "720p x3 | 16:9 | whole picture"
-                                   : "720p x3 | 4:3 | whole picture";
+        const __FlashStringHelper *vwhat = pal169 ? F("720p x3 | 16:9 | whole picture")
+                                   : F("720p x3 | 4:3 | whole picture");
         bool measured = true; // false: this step has no measurement of its own, so another one is loaded
         if (uopt->integer720 == 3) { // x4: 4 lines per line, 180 of the 224 show
             if (sizeStepsTwoMd() && uopt->sizeStep > 1)
@@ -1915,7 +1915,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                 // (after v127v) THE touch-up of 2026-11-25 21:34 (a hair): DIS HB_SP 492 -> 470, DIS VB_SP 25 -> 24, IF VB 124/126 -> 123/125, HBIN 48 -> 46.
                 // (after v127u) THE 256 px dump of 2026-11-25 21:22 (Mega Drive PAL 720p x4): HScale 666 and HB 1863/263 stay; DIS HB
                 // 514 -> 492, DIS VB 748/26 -> 745/25, IF VB 126/128 -> 124/126, HBIN 50 -> 48.
-                vwhat = "720p x4 | 16:9 | zoom, 180 of the 224 lines | square pixels, sharpest";
+                vwhat = F("720p x4 | 16:9 | zoom, 180 of the 224 lines | square pixels, sharpest");
             } else if (uopt->sizeStep == 1) { // the 320 button
                 // v102: 404 was 1705 px wide on a 1280 screen, a third of the picture off each edge. The 4:3 shape for x4 is
                 // 4.67 columns = HScale 576, which gives 1196 x 896 = 1.334 and nearly fills the width without passing it.
@@ -1930,14 +1930,14 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                     pm = {533, 512, 93, 109, 2148, 342, 745, 26, 124, 126, 110};
                 // (after v127u) THE 320 px dump of 2026-11-25 21:23 (Mega Drive PAL 720p x4, after resetting values): HScale 533, HB 93/109,
                 // DIS HB_SP 342 and IF VB 124/126 stay; DIS HB_ST 2168 -> 2148, DIS VB 748/26 -> 745/26, HBIN 116 -> 110.
-                vwhat = "720p x4 | 16:9 | zoom, 180 of the 224 lines | CRT shape, as a TV showed it";
+                vwhat = F("720p x4 | 16:9 | zoom, 180 of the 224 lines | CRT shape, as a TV showed it");
             } else {
                 // v105: 5.009 col/px = 1282 px on a 1280 screen, so this step fills it exactly and the fourth has nothing
                 // left to grow into: it loads this same state and says so. Measured with the memory at 144 MHz,
                 // which is its own value, neither the 129 of the first two steps nor the 162 the old table assumed.
                 pm = {537, 512, 2013, 93, 2024, 337, 748, 26, 126, 128, 108};
-                vwhat = (uopt->sizeStep == 2) ? "720p x4 | 16:9 | zoom, 180 of the 224 lines | fills the screen width"
-                                              : "720p x4 | 16:9 | zoom, 180 of the 224 lines | nothing wider fits: loading the widest";
+                vwhat = (uopt->sizeStep == 2) ? F("720p x4 | 16:9 | zoom, 180 of the 224 lines | fills the screen width")
+                                              : F("720p x4 | 16:9 | zoom, 180 of the 224 lines | nothing wider fits: loading the widest");
             }
         } else if (uopt->integer720 == 2) { // x5: 5 lines per line, 144 of the 224 show
             // v107f: two sizes, both measured on 11 Nov with the vertical retouched so the Game Boy's 144 lines all
@@ -1948,11 +1948,11 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                 // square pixels, 5.00 columns (2690 / 538): at the edge of what the scaler draws in 720p, so the side
                 // borders are there on purpose, covering the garbage past the end of the line
                 pm = {538, 410, 1778, 311, 1851, 513, 745, 26, 161, 163, 334};
-                vwhat = "720p x5 | 16:9 | zoom, 144 of the 224 lines | square pixels, at the edge of the canvas";
+                vwhat = F("720p x5 | 16:9 | zoom, 144 of the 224 lines | square pixels, at the edge of the canvas");
             } else {
                 // CRT shape, 5.83 columns (2690 / 461) = 5 x 7/6, the same proportion as the x4 CRT step
                 pm = {461, 410, 1958, 158, 2107, 287, 745, 26, 161, 163, 320};
-                vwhat = "720p x5 | 16:9 | zoom, 144 of the 224 lines | CRT shape, as a TV showed it";
+                vwhat = F("720p x5 | 16:9 | zoom, 144 of the 224 lines | CRT shape, as a TV showed it");
             }
             // v103: EXPERIMENT, off unless turned on. The preset was loaded with the ADC sampling raised, so the
             // same HScale would now draw a WIDER picture: scale it by the same ratio and the picture comes out exactly where
@@ -1968,7 +1968,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                     GBS::IF_LINE_SP::write((uint16_t)(1235UL * md / 1458));
                     GBS::IF_HB_ST2::write((uint16_t)(1122UL * md / 1458));
                     GBS::IF_HB_SP2::write((uint16_t)(116UL * md / 1458));
-                    vwhat = "720p x5 | 16:9 | zoom, 144 of the 224 lines | OVERSAMPLING EXPERIMENT ON";
+                    vwhat = F("720p x5 | 16:9 | zoom, 144 of the 224 lines | OVERSAMPLING EXPERIMENT ON");
                 }
             }
         }
@@ -2003,7 +2003,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                         pm.hbSt = 1988;
                         pm.hbSp = 109;
                         pm.hbinSp = 264;
-                        vwhat = "720p x5 | 16:9 | zoom, 144 of the 224 lines | square pixel, ADC clock 1900";
+                        vwhat = F("720p x5 | 16:9 | zoom, 144 of the 224 lines | square pixel, ADC clock 1900");
                     } else {
                         // (after v127z) «intento final» of 2026-11-26: the 256 px at the SAME clock and the SAME input line as the
                         // working 320 (1900, 950/1015, 902/116), all in one go. HScale 437 = the 320's 350 x 320 / 256 = 437.5 (5.00 columns,
@@ -2018,7 +2018,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                         pm.dHbSt = 2055;
                         pm.dHbSp = 259;
                         pm.hbinSp = 202;
-                        vwhat = "720p x5 | 16:9 | zoom, 144 of the 224 lines | square pixel 256 px, ADC clock 1900 (final attempt)";
+                        vwhat = F("720p x5 | 16:9 | zoom, 144 of the 224 lines | square pixel 256 px, ADC clock 1900 (final attempt)");
                     }
                 }
             } else if (stockMd && nowMd < 2200) {
@@ -2148,7 +2148,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                     pm.hbSt = (uint16_t)(pm.hbSt + kRight);
                     pm.hbSp = (uint16_t)(pm.hbSp + kRight);
                 }
-                vwhat = "720p PAL | the NTSC placement carried over";
+                vwhat = F("720p PAL | the NTSC placement carried over");
             }
         }
         // (after v127t) of 2026-11-25: the Mega Drive in PAL is the NTSC one carried over completely, whatever was
@@ -2184,7 +2184,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
                 pm.dVbSt = 745;
                 pm.dVbSp = 26;
             }
-            vwhat = "720p x3 4:3 | Mega Drive PAL | the NTSC placement carried over";
+            vwhat = F("720p x3 4:3 | Mega Drive PAL | the NTSC placement carried over");
         }
         write720(pm);
         if (gcProfile() && uopt->integer720 != 2 && rto->videoStandardInput <= 2)
@@ -2192,7 +2192,7 @@ static void integer720ApplyInner(uint16_t nativeWidth) // v107n: wrapped, see in
         else if (gcProfile() && uopt->integer720 != 2)
             gc720Old();
         // v106: the mode names itself inside vwhat now, so the prefix no longer repeats "720p PAL"
-        SerialM.print(F("[3x4x-v155l] "));
+        SerialM.print(F("[3x4x-v156e] "));
         if (measured) {
             SerialM.print(vwhat);
             if (uopt->integer720 == 1 || pal169) { // x3 and 16:9 use the horizontal entries above as they stand
@@ -2388,7 +2388,7 @@ void integerLowLoad()
     const uint16_t w = consoleModeLoadWidth(((snesProfile() && !pceProfile()) || (x2 && uopt->integer1080Narrow)) ? 256 : 320); // (after v107v)
     rto->integer1080Centered = (w == 320) ? 1 : 2; // (after v123i) before the placement: its border record
     integerLowApply(w);
-    SerialM.print(x2 ? F("[3x4x-v155l] 480p x2 loaded for ") : F("[3x4x-v155l] 960p x4 loaded for "));
+    SerialM.print(x2 ? F("[3x4x-v156e] 480p x2 loaded for ") : F("[3x4x-v156e] 960p x4 loaded for "));
     SerialM.print(w);
     SerialM.println(F(" px sources (ROUND 1: estimated placement, correct it with move / borders)"));
 }
@@ -2413,7 +2413,7 @@ void integer720Load()
             saturnWidth = mid; // (after v145b) the width this Saturn was last used in
     }
     integer720Apply(w);
-    SerialM.print(F("[3x4x-v155l] 720p x"));
+    SerialM.print(F("[3x4x-v156e] 720p x"));
     SerialM.print(uopt->integer720 == 2 ? 5 : (uopt->integer720 == 3 ? 4 : 3));
     SerialM.print(F(" loaded for "));
     SerialM.print(w);
@@ -2618,7 +2618,7 @@ static uint8_t memHexVal(int c)
 
 static void memSettingsPath(char *out, uint8_t console)
 {
-    snprintf(out, 20, "/memset%u.txt", (unsigned)console);
+    snprintf_P(out, 20, PSTR("/memset%u.txt"), (unsigned)console);
 }
 
 void memSettingsEnsureLoaded()
@@ -2748,7 +2748,7 @@ static uint16_t memStoreKey(uint8_t slot)
 
 static void memStorePath(char *out, uint8_t console)
 {
-    snprintf(out, 20, "/memv%u.bin", (unsigned)console);
+    snprintf_P(out, 20, PSTR("/memv%u.bin"), (unsigned)console);
 }
 
 // the pair of the mode on screen, loaded when the mode (or the console) changes
@@ -2823,7 +2823,7 @@ void memSettingsResetMode()
     typedef TV5725<GBS_ADDR> GBS;
     const uint8_t i = memSettingIndex();
     if (i >= 16) {
-        SerialM.println(F("[3x4x-v155l] factory memory: not one of the modes with a setting of its own"));
+        SerialM.println(F("[3x4x-v156e] factory memory: not one of the modes with a setting of its own"));
         return;
     }
     if (!memCacheLoad())
@@ -2838,7 +2838,7 @@ void memSettingsResetMode()
     // its own in memDefaultFor (0 / 0 = "whatever the preset loads") and writing nothing left the 185 MHz in the chip.
     // With no pair of its own the only way back is to load the preset again, which is what carries those registers.
     if (!clock && !phase) {
-        SerialM.println(F("[3x4x-v155l] factory memory: this mode has no pair of its own, loading the preset again"));
+        SerialM.println(F("[3x4x-v156e] factory memory: this mode has no pair of its own, loading the preset again"));
         applyPresets(rto->videoStandardInput);
         return;
     }
@@ -2852,7 +2852,7 @@ void memSettingsResetMode()
     }
     ResetSDRAM();
     scanlinesAfterSdramReset();
-    SM_PRINTF("[3x4x-v155l] factory memory for %s: clock %u (%u MHz), phase %u/15\n", memModeName(), (unsigned)clock,
+    SM_PRINTF("[3x4x-v156e] factory memory for %s: clock %u (%u MHz), phase %u/15\n", memModeName(), (unsigned)clock,
               (unsigned)memClockMhzFor(clock), (unsigned)phase);
 }
 
@@ -3052,8 +3052,14 @@ static bool linesSlotHasRow(uint8_t slot)
     // a game that was not adapted). Only in that mode and only on the 320 px width
     // (after v148zs) the width is read from saturnWidth (3 = 320, 4 = 352), which is the Saturn's own record: other paths
     // leave integer1080Centered at 1 for a moment and restore it later, and in that window the row slipped into the 352 px
-    if (prof == CONSOLE_PROFILE_SATURN)
+    // (after v156c) read with settingsProfile(): activeConsoleProfile() gives 1 for the Saturn, so it took the Mega Drive's way
+    // out below and the row was offered at 352 px too, where there is no DOLOR
+    if (settingsProfile() == CONSOLE_PROFILE_SATURN)
         return (slot == 8 || slot == 11 || slot == 14) && saturnWidth != 4 && rto->integer1080Centered != 4;
+    // (after v156c) THE GAMECUBE has no such row: nearly all its PAL games offer 60 Hz, so DOLOR has no use on it. It got the
+    // row because activeConsoleProfile() gives 1 for it, and its DOLOR wrote the Mega Drive's values
+    if (gcProfile())
+        return false;
     if (prof != 1 && prof != 2)
         return false;
     return slot == 8 || slot == 11 || slot == 14;
@@ -3076,7 +3082,7 @@ static bool linesSlotHasDolor(uint8_t slot)
     // offered: there the SNES runs its own path with the ADC at 80 %, which changes every horizontal value.
     if (!linesSlotHasRow(slot))
         return false;
-    if (activeConsoleProfile() == CONSOLE_PROFILE_SATURN)
+    if (settingsProfile() == CONSOLE_PROFILE_SATURN)
         return slot == 8 || slot == 11 || slot == 14; // (after v148zn) the two 720p x3 and the 1080p x4 16:9, all of 320 px
     if (activeConsoleProfile() == 1)
         return slot == 8 || slot == 11 || slot == 14;
@@ -3138,7 +3144,7 @@ static void applyLinesOverride()
         // included, so nothing is written here for it: only the rule that every DOLOR has, no scanlines
         if (settingsProfile() == CONSOLE_PROFILE_SATURN) {
             disableScanlines();
-            SerialM.println(F("[3x4x-v155l] lines: DOLOR"));
+            SerialM.println(F("[3x4x-v156e] lines: DOLOR"));
             return;
         }
         if (slot == 8) {
@@ -3180,7 +3186,7 @@ static void applyLinesOverride()
         // DOLOR: no scanlines (they cannot line up with 2.5 or 3.75 lines per line). The preference is left alone, so they
         // come back by themselves on leaving DOLOR; enableScanlines() refuses while DOLOR is on.
         disableScanlines();
-        SerialM.println(F("[3x4x-v155l] lines: DOLOR"));
+        SerialM.println(F("[3x4x-v156e] lines: DOLOR"));
         return;
     }
     if (mode == 1) {
@@ -3205,7 +3211,7 @@ static void applyLinesOverride()
             GBS::VDS_VB_ST::write((uint16_t)(nsp - 6));
             GBS::VDS_VB_SP::write((uint16_t)(nsp - 4));
         }
-        SerialM.print(F("[3x4x-v155l] lines: 240, window "));
+        SerialM.print(F("[3x4x-v156e] lines: 240, window "));
         SerialM.print(nst);
         SerialM.print('/');
         SerialM.println(nsp);
@@ -3295,7 +3301,7 @@ static void mdPal1080x5Measured()
     GBS::IF_VB_SP::write(92);
     GBS::IF_HBIN_ST::write(0);
     GBS::IF_HBIN_SP::write(hbin[st]);
-    SerialM.print(F("[3x4x-v155l] 1080p x5 PAL | Mega Drive | step "));
+    SerialM.print(F("[3x4x-v156e] 1080p x5 PAL | Mega Drive | step "));
     SerialM.print(st + 1);
     SerialM.println(sq ? F(" (256): measured placement") : F(": measured placement"));
 }
@@ -3358,9 +3364,9 @@ static void mdPal1080Measured()
         GBS::VDS_DIS_HB_ST::write(1079);
         GBS::VDS_DIS_HB_SP::write(412);
         GBS::IF_HBIN_SP::write(197);
-        SerialM.println(F("[3x4x-v155l] 1080p x4 PAL | Mega Drive | 256 px at ADC clock 1759 (4 x 4): measured placement"));
+        SerialM.println(F("[3x4x-v156e] 1080p x4 PAL | Mega Drive | 256 px at ADC clock 1759 (4 x 4): measured placement"));
     }
-    SerialM.print(F("[3x4x-v155l] 1080p x4 PAL | Mega Drive | step "));
+    SerialM.print(F("[3x4x-v156e] 1080p x4 PAL | Mega Drive | step "));
     SerialM.print(st + 1);
     SerialM.println(sq ? F(" (256): measured placement") : F(": measured placement"));
 }
@@ -3435,6 +3441,10 @@ static int16_t edgeKeyNow()
     // 2 is free for it (DOLOR is never kept, so the 240p row reads 0 or 1)
     if (settingsProfile() == CONSOLE_PROFILE_SATURN && ilState == 1)
         lines = 2;
+    // (after v156c) the Saturn's 352 px modes and the GameCube have no Líneas row any more, but their borders and positions were kept under 1, as if they
+    // had it: the key stays the same, so what is already stored is still found
+    else if ((settingsProfile() == CONSOLE_PROFILE_SATURN || gcProfile()) && (slot == 8 || slot == 11 || slot == 14))
+        lines = 1;
     // (after v124d) the PC Engine's 352 px whole-pixel width (720p x3): a block of its own after the 4:3 one (max 6123)
     if (slot < 8 && rto->integer1080Centered == 4 && !uopt->integer720Fill && !uopt->integer1080Wide && !tv43Active())
         return (int16_t)(6200 + ((slot * 3) + lines) * CONSOLE_PROFILE_COUNT + settingsProfile());
@@ -3480,7 +3490,7 @@ static void edgeWrite(int16_t key, const int16_t *d, const char *file = EDGE_FIL
 {
     File f = LittleFS.open(file, LittleFS.exists(file) ? "r+" : "w+");
     if (!f) {
-        SerialM.println(F("[3x4x-v155l] borders: could not open the file"));
+        SerialM.println(F("[3x4x-v156e] borders: could not open the file"));
         return;
     }
     const size_t at = (size_t)key * 8;
@@ -3503,7 +3513,7 @@ static void edgesFlush()
     }
     edgeSaveAt = 0;
     edgeWrite(edgeKey, edgeLive);
-    SerialM.print(F("[3x4x-v155l] borders kept for this mode: left "));
+    SerialM.print(F("[3x4x-v156e] borders kept for this mode: left "));
     SerialM.print(edgeLive[0]);
     SerialM.print(F(", right "));
     SerialM.print(edgeLive[1]);
@@ -3529,7 +3539,7 @@ static void posFlush()
     }
     posSaveAt = 0;
     edgeWrite(posKey, posLive, POS_FILE);
-    SerialM.print(F("[3x4x-v155l] position kept for this mode: horizontal "));
+    SerialM.print(F("[3x4x-v156e] position kept for this mode: horizontal "));
     SerialM.print(posLive[0]);
     SerialM.print(F(", vertical "));
     SerialM.println(posLive[3]);
@@ -3590,7 +3600,7 @@ static const char *memSlotText(uint8_t slot, char *out, size_t n)
         mode = v == 0 ? "x3 4:3" : (v == 1 ? "x5" : (v == 2 ? "x4" : "x3 16:9"));
     else
         mode = v == 1 ? "x5" : (v == 2 ? "x4" : "?");
-    snprintf(out, n, "%s %s %s", pal ? "preset PAL" : "preset NTSC", p1080 ? "1080p" : "720p", mode);
+    snprintf_P(out, n, PSTR("%s %s %s"), pal ? "preset PAL" : "preset NTSC", p1080 ? "1080p" : "720p", mode);
     return out;
 }
 
@@ -3602,7 +3612,7 @@ static const char *memKeyText(uint16_t key, uint8_t console, char *out, size_t n
     const uint8_t shape = r & 15;
     const bool t43 = r >= 16;
     if (shape == 15) {
-        snprintf(out, n, "slot %u (%s) 4:3=%u DOLOR", (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)), (unsigned)t43);
+        snprintf_P(out, n, PSTR("slot %u (%s) 4:3=%u DOLOR"), (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)), (unsigned)t43);
     } else {
         uint8_t w = shape % 5;
         uint8_t sig = shape / 5;
@@ -3610,7 +3620,7 @@ static const char *memKeyText(uint16_t key, uint8_t console, char *out, size_t n
             w = 5;
             sig = 0;
         }
-        snprintf(out, n, "slot %u (%s) 4:3=%u width=%u signal=%u", (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)),
+        snprintf_P(out, n, PSTR("slot %u (%s) 4:3=%u width=%u signal=%u"), (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)),
                  (unsigned)t43, (unsigned)w, (unsigned)sig);
     }
     return out;
@@ -3681,10 +3691,10 @@ static const char *edgeKeyText(int16_t key, char *out, size_t n)
         lines = t % 3;
         slot = (uint8_t)(t / 3);
     } else {
-        snprintf(out, n, "unknown block");
+        snprintf_P(out, n, PSTR("unknown block"));
         return out;
     }
-    snprintf(out, n, "%s: console %u (%s) slot %u (%s) step %u lines %u extra %u", block, (unsigned)prof,
+    snprintf_P(out, n, PSTR("%s: console %u (%s) slot %u (%s) step %u lines %u extra %u"), block, (unsigned)prof,
              prof < CONSOLE_PROFILE_COUNT ? consoleProfileName(prof) : "?", (unsigned)slot, memSlotText(slot, slotTxt, sizeof(slotTxt)),
              (unsigned)step, (unsigned)lines, (unsigned)extra);
     return out;
@@ -3706,8 +3716,19 @@ static struct {
 
 static void totalDumpLine(const char *s)
 {
-    snprintf(td.line, sizeof(td.line), "%s\n", s);
+    snprintf_P(td.line, sizeof(td.line), PSTR("%s\n"), s);
     td.len = (uint16_t)strlen(td.line);
+    td.pos = 0;
+}
+
+// (after v156c) the same for a fixed text, which stays in flash
+static void totalDumpLine(const __FlashStringHelper *s)
+{
+    strncpy_P(td.line, (PGM_P)s, sizeof(td.line) - 2);
+    td.line[sizeof(td.line) - 2] = 0;
+    td.len = (uint16_t)strlen(td.line);
+    td.line[td.len++] = '\n';
+    td.line[td.len] = 0;
     td.pos = 0;
 }
 
@@ -3731,19 +3752,19 @@ static bool totalDumpNextLine()
         switch (td.stage) {
         case 0: {
             switch (td.sub++) {
-            case 0: totalDumpLine("3x4x TOTAL DUMP (firmware " X3X4X_VERSION ")"); return true;
-            case 1: totalDumpLine("Contents: the files with their sizes, the RAM of every mode, the borders and the picture position of every mode."); return true;
-            case 2: totalDumpLine("RAM line: console = the profile number; key = slot * 32 + (4:3 ? 16 : 0) + shape; slot = (PAL ? 8 : 0) + (1080p ? 4 : 0) + variant"); return true;
-            case 3: totalDumpLine("  width: 0 = 256 px, 1 = CRT / 320 px, 2 = wide / fill, 3 = 320 px whole, 4 = 352 px whole, 5 = PC Engine second CRT stop; signal: 0 = 240p / 288p, 1 = 480i / 576i, 2 = VGA"); return true;
-            case 4: totalDumpLine("  clock = SDRAM clock code (0 = not set, 8 = 108 MHz, 1 = 81, 2 = feedback clock, 3 = 162, 4 = 144, 5 = 185, 6 = 216, 7 = 129 MHz), phase = 0..15"); return true;
-            case 5: totalDumpLine("BORDERS line: key of the mode, the change made to the display window: left, right, top, bottom (steps)"); return true;
-            case 6: totalDumpLine("POSITION line: key of the mode, the change made to the picture position: hbin, hrst, hbst2, vb (steps)"); return true;
+            case 0: totalDumpLine(F("3x4x TOTAL DUMP (firmware " X3X4X_VERSION ")")); return true;
+            case 1: totalDumpLine(F("Contents: the files with their sizes, the RAM of every mode, the borders and the picture position of every mode.")); return true;
+            case 2: totalDumpLine(F("RAM line: console = the profile number; key = slot * 32 + (4:3 ? 16 : 0) + shape; slot = (PAL ? 8 : 0) + (1080p ? 4 : 0) + variant")); return true;
+            case 3: totalDumpLine(F("  width: 0 = 256 px, 1 = CRT / 320 px, 2 = wide / fill, 3 = 320 px whole, 4 = 352 px whole, 5 = PC Engine second CRT stop; signal: 0 = 240p / 288p, 1 = 480i / 576i, 2 = VGA")); return true;
+            case 4: totalDumpLine(F("  clock = SDRAM clock code (0 = not set, 8 = 108 MHz, 1 = 81, 2 = feedback clock, 3 = 162, 4 = 144, 5 = 185, 6 = 216, 7 = 129 MHz), phase = 0..15")); return true;
+            case 5: totalDumpLine(F("BORDERS line: key of the mode, the change made to the display window: left, right, top, bottom (steps)")); return true;
+            case 6: totalDumpLine(F("POSITION line: key of the mode, the change made to the picture position: hbin, hrst, hbst2, vb (steps)")); return true;
             default:
                 td.stage = 1;
 #ifdef ESP8266
                 td.dir = LittleFS.openDir("/");
 #endif
-                totalDumpLine("== FILES (name, bytes) ==");
+                totalDumpLine(F("== FILES (name, bytes) =="));
                 return true;
             }
         }
@@ -3751,7 +3772,7 @@ static bool totalDumpNextLine()
 #ifdef ESP8266
             if (td.dir.next()) {
                 const String name = td.dir.fileName();
-                snprintf(tmp, sizeof(tmp), "FILE %s%s %u", name.startsWith("/") ? "" : "/", name.c_str(), (unsigned)td.dir.fileSize());
+                snprintf_P(tmp, sizeof(tmp), PSTR("FILE %s%s %u"), name.startsWith("/") ? "" : "/", name.c_str(), (unsigned)td.dir.fileSize());
                 totalDumpLine(tmp);
                 return true;
             }
@@ -3759,14 +3780,14 @@ static bool totalDumpNextLine()
             td.stage = 2;
             td.console = 0;
             td.fileOpen = false;
-            totalDumpLine("== RAM OF EVERY MODE (written records only) ==");
+            totalDumpLine(F("== RAM OF EVERY MODE (written records only) =="));
             return true;
         case 2: {
             if (!td.fileOpen) {
                 if (td.console >= 32) {
                     td.stage = 3;
                     td.rec = 0;
-                    totalDumpLine("== BORDERS OF EVERY MODE (records with a change only) ==");
+                    totalDumpLine(F("== BORDERS OF EVERY MODE (records with a change only) =="));
                     return true;
                 }
                 char path[20];
@@ -3794,12 +3815,12 @@ static bool totalDumpNextLine()
             const uint16_t mhz = memClockMhzFor(clk & 7);
             char clkTxt[16];
             if (clk == 0)
-                snprintf(clkTxt, sizeof(clkTxt), "not set");
+                snprintf_P(clkTxt, sizeof(clkTxt), PSTR("not set"));
             else if (mhz == 0)
-                snprintf(clkTxt, sizeof(clkTxt), "feedback");
+                snprintf_P(clkTxt, sizeof(clkTxt), PSTR("feedback"));
             else
-                snprintf(clkTxt, sizeof(clkTxt), "%u MHz", (unsigned)mhz);
-            snprintf(tmp, sizeof(tmp), "RAM console=%u (%s) key=%u %s clock=%u (%s) phase=%u", (unsigned)td.console,
+                snprintf_P(clkTxt, sizeof(clkTxt), PSTR("%u MHz"), (unsigned)mhz);
+            snprintf_P(tmp, sizeof(tmp), PSTR("RAM console=%u (%s) key=%u %s clock=%u (%s) phase=%u"), (unsigned)td.console,
                      td.console < CONSOLE_PROFILE_COUNT ? consoleProfileName(td.console) : "?", (unsigned)key,
                      memKeyText(key, td.console, what, sizeof(what)), (unsigned)clk, clkTxt, (unsigned)(r[1] & 0x0f));
             totalDumpLine(tmp);
@@ -3813,7 +3834,7 @@ static bool totalDumpNextLine()
                     td.stage = (td.stage == 3) ? 4 : 5;
                     if (td.stage == 4) {
                         td.rec = 0;
-                        totalDumpLine("== PICTURE POSITION OF EVERY MODE (records with a change only) ==");
+                        totalDumpLine(F("== PICTURE POSITION OF EVERY MODE (records with a change only) =="));
                         return true;
                     }
                     continue;
@@ -3828,7 +3849,7 @@ static bool totalDumpNextLine()
                 if (td.stage == 3) {
                     td.stage = 4;
                     td.rec = 0;
-                    totalDumpLine("== PICTURE POSITION OF EVERY MODE (records with a change only) ==");
+                    totalDumpLine(F("== PICTURE POSITION OF EVERY MODE (records with a change only) =="));
                     return true;
                 }
                 td.stage = 5;
@@ -3838,14 +3859,14 @@ static bool totalDumpNextLine()
             if (d[0] == 0 && d[1] == 0 && d[2] == 0 && d[3] == 0)
                 continue;
             char what[150];
-            snprintf(tmp, sizeof(tmp), "%s key=%u %s | %d %d %d %d", td.stage == 3 ? "BORDERS" : "POSITION", (unsigned)key,
+            snprintf_P(tmp, sizeof(tmp), PSTR("%s key=%u %s | %d %d %d %d"), td.stage == 3 ? "BORDERS" : "POSITION", (unsigned)key,
                      edgeKeyText((int16_t)key, what, sizeof(what)), (int)d[0], (int)d[1], (int)d[2], (int)d[3]);
             totalDumpLine(tmp);
             return true;
         }
         case 5:
             td.stage = 6;
-            totalDumpLine("END");
+            totalDumpLine(F("END"));
             return true;
         default:
             return false;
@@ -3896,7 +3917,7 @@ void edgesResetMode()
     const int16_t zero[4] = {0, 0, 0, 0};
     edgeWrite(k, zero);
     edgeKey = -1;
-    SerialM.println(F("[3x4x-v155l] borders of this mode: back to the mode's own"));
+    SerialM.println(F("[3x4x-v156e] borders of this mode: back to the mode's own"));
 }
 
 // (after v107r) THREE UNDO BUTTONS, 2026-11-13: "deshacer" can't send everything back, only what it
@@ -3979,7 +4000,7 @@ static void placeSnapTake()
 static bool placeSnapUsable()
 {
     if (!placeSnap.valid || rto->outModeHdBypass || (!rto->isCustomPreset && !rto->integer720Active && !rto->integer1080Active)) {
-        SerialM.println(F("[3x4x-v155l] undo: only in the whole-pixel modes or a personal profile"));
+        SerialM.println(F("[3x4x-v156e] undo: only in the whole-pixel modes or a personal profile"));
         return false;
     }
     return true;
@@ -4037,7 +4058,7 @@ void undoMove()
         if (k >= 0)
             edgeWrite(k, posLive, POS_FILE);
     }
-    SerialM.println(F("[3x4x-v155l] undo move: the picture is back where the firmware placed it"));
+    SerialM.println(F("[3x4x-v156e] undo move: the picture is back where the firmware placed it"));
 }
 
 void undoScale()
@@ -4055,7 +4076,7 @@ void undoScale()
     // clean, the guard pulled it to 2256). With no border the window is the firmware's: its own HB_ST goes back.
     if (!edgeLive[0] && !edgeLive[1] && !edgeLive[2] && !edgeLive[3])
         GBS::VDS_HB_ST::write(placeSnap.hbSt);
-    SerialM.println(F("[3x4x-v155l] undo scale: the firmware's scale, the border kept"));
+    SerialM.println(F("[3x4x-v156e] undo scale: the firmware's scale, the border kept"));
 }
 
 void undoEdge()
@@ -4073,7 +4094,7 @@ void undoEdge()
     const uint16_t hbStBefore = GBS::VDS_HB_ST::read();
     writeWindowWithEdge(zero);
     GBS::VDS_HB_ST::write(scaleAsFirmware ? placeSnap.hbSt : hbStBefore);
-    SerialM.println(F("[3x4x-v155l] undo border: the firmware's border for this mode"));
+    SerialM.println(F("[3x4x-v156e] undo border: the firmware's border for this mode"));
 }
 
 // written last, after the placement and the Líneas row, so the user's change sits on top of the window the mode chose

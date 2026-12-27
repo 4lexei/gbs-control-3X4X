@@ -58,7 +58,7 @@ public:
         reliableBudgetMs = on ? 1500 : 0;
     }
     // v37: one-line status for the web UI status bar (marker byte 0x1E + text), sent as its own frame
-    void sendStatus(const char *text);
+    const char *sendStatus(const char *text); // returns the notice as it was written, with its 0x1e marker, sent or not
 };
 
 extern SerialMirror SerialM;

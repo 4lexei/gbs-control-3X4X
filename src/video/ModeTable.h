@@ -84,7 +84,7 @@ struct ModeRow {
     uint16_t hbinSp;         // IF horizontal start
 
     // the memory of this mode, as its dump carried it
-    uint8_t memClock;   // PLL_MS code: 0 = 108, 2 = feedback, 3 = 162, 4 = 144, 5 = 185, 7 = 129
+    uint8_t memClock;   // 0 = do not write (the one in force stays), 8 = 108 MHz, 1 = 81, 2 = feedback, 3 = 162, 4 = 144, 5 = 185, 6 = 216, 7 = 129
     uint8_t memPhase;
 
     // what was measured, for the record

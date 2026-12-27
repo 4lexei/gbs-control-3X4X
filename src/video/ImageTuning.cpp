@@ -248,7 +248,7 @@ void nudgeHue(int8_t dir)
     if (n < -21) n = -21;
     hueStep = (int8_t)n;
     writeColourMatrix();
-    SerialM.print(F("[3x4x-v155l] hue "));
+    SerialM.print(F("[3x4x-v156e] hue "));
     SerialM.print(hueStep * 3);
     SerialM.print(F(" degrees (U/V cos "));
     SerialM.print(GBS::VDS_UCOS_GAIN::read());
@@ -271,7 +271,7 @@ void resetHue()
     GBS::VDS_VSIN_GAIN::write(0);
     GBS::VDS_UCOS_GAIN::write(satU);
     GBS::VDS_VCOS_GAIN::write(satV);
-    SerialM.println(F("[3x4x-v155l] hue back to 0 degrees"));
+    SerialM.println(F("[3x4x-v156e] hue back to 0 degrees"));
 }
 
 // (after v130b) «reiniciar» of the colour profile: saturation (Pb/U and Pr/V) and hue back to what the preset loaded.
@@ -288,7 +288,7 @@ void resetSaturationToPreset()
     GBS::VDS_VSIN_GAIN::write(0);
     GBS::VDS_UCOS_GAIN::write(satU);
     GBS::VDS_VCOS_GAIN::write(satV);
-    SerialM.print(F("[3x4x-v155l] saturation back to the preset: U/V "));
+    SerialM.print(F("[3x4x-v156e] saturation back to the preset: U/V "));
     SerialM.print(satU);
     SerialM.print('/');
     SerialM.println(satV);
@@ -307,7 +307,7 @@ void nudgeSaturation(uint8_t which, int8_t delta)
         satV = (uint8_t)(n < 0 ? 0 : (n > 127 ? 127 : n));
     }
     writeColourMatrix();
-    SerialM.print(F("[3x4x-v155l] saturation U/V "));
+    SerialM.print(F("[3x4x-v156e] saturation U/V "));
     SerialM.print(satU);
     SerialM.print('/');
     SerialM.print(satV);
@@ -343,7 +343,7 @@ static void captureAdcOffsetBase()
     offG = GBS::ADC_GOFCTRL::read();
     offB = GBS::ADC_BOFCTRL::read();
     offBaseValid = true;
-    SerialM.print(F("[3x4x-v155l] ADC black level base taken: "));
+    SerialM.print(F("[3x4x-v156e] ADC black level base taken: "));
     SerialM.print(offR);
     SerialM.print('/');
     SerialM.print(offG);
@@ -363,7 +363,7 @@ void resetAdcOffset()
     GBS::ADC_ROFCTRL::write(offR);
     GBS::ADC_GOFCTRL::write(offG);
     GBS::ADC_BOFCTRL::write(offB);
-    SerialM.print(F("[3x4x-v155l] ADC black level back to the base: "));
+    SerialM.print(F("[3x4x-v156e] ADC black level back to the base: "));
     SerialM.print(offR);
     SerialM.print('/');
     SerialM.print(offG);
@@ -386,7 +386,7 @@ void nudgeAdcOffset(uint8_t channel, int8_t delta)
         adco->b_off = clampU8((int)GBS::ADC_BOFCTRL::read() + delta, 255);
         GBS::ADC_BOFCTRL::write(adco->b_off);
     }
-    SerialM.print(F("[3x4x-v155l] ADC black level R/G/B: "));
+    SerialM.print(F("[3x4x-v156e] ADC black level R/G/B: "));
     SerialM.print(GBS::ADC_ROFCTRL::read());
     SerialM.print('/');
     SerialM.print(GBS::ADC_GOFCTRL::read());
@@ -560,10 +560,10 @@ void imageTuningReport(char *buf, size_t n)
     imageTuningHue(&hs, &su, &sv);
     const bool blevOn = (GBS::VDS_BLEV_BYPS::read() == 0);
     const int phase = (manualPhaseADC >= 0) ? manualPhaseADC : rto->phaseADC;
-    snprintf(buf, n,
-             "v pk=%u st=%u nf=%u pf=%u ph=%d pa=%u br=%u ct=%u bl=%d ga=%u gauto=%u su=%u sv=%u hu=%d "
+    snprintf_P(buf, n,
+             PSTR("v pk=%u st=%u nf=%u pf=%u ph=%d pa=%u br=%u ct=%u bl=%d ga=%u gauto=%u su=%u sv=%u hu=%d "
              "wr=%u wg=%u wb=%u tu=%u tv=%u or=%u og=%u ob=%u sg=%u pkb=%u stb=%u "
-             "hbs=%u hbp=%u dhs=%u dhp=%u dvs=%u dvp=%u hbin=%u vbs=%u vbp=%u ln=%u lna=%u cfg=%u cp=%u nm=%u",
+             "hbs=%u hbp=%u dhs=%u dhp=%u dvs=%u dvp=%u hbin=%u vbs=%u vbp=%u ln=%u lna=%u cfg=%u cp=%u nm=%u"),
              (unsigned)uopt->peakLevel, (unsigned)uopt->stepLevel, (unsigned)uopt->adcFilterLevel,
              (unsigned)GBS::VDS_PK_LB_GAIN::read(), phase, manualPhaseADC >= 0 ? 0u : 1u,
              (unsigned)GBS::VDS_Y_OFST::read(), (unsigned)GBS::VDS_Y_GAIN::read(),
@@ -625,7 +625,7 @@ void imageTuningReport(char *buf, size_t n)
     // (after v153o) whether the 320 / 352 px buttons exist in this mode: the web shows them only where they work
     const size_t used9 = strlen(buf);
     if (used9 < n)
-        snprintf(buf + used9, n - used9, " wbt=%u", (unsigned)(widthButtonsAvailable() ? 1 : 0));
+        snprintf_P(buf + used9, n - used9, PSTR(" wbt=%u"), (unsigned)(widthButtonsAvailable() ? 1 : 0));
     // (after v155i) which buttons have a row in the table (the console's norm connected now); nothing for a console without rows
     const size_t used10 = strlen(buf);
     if (used10 + 24 < n)
@@ -725,7 +725,7 @@ void pkLineBufToggle()
 void pkBandReport(char *buf, size_t n)
 {
     typedef TV5725<GBS_ADDR> GBS;
-    snprintf(buf, n, " pbb=%u pkg=%u pkc=%u pkl=%u pkv=%u pkr=%u",
+    snprintf_P(buf, n, PSTR(" pbb=%u pkg=%u pkc=%u pkl=%u pkv=%u pkr=%u"),
              (unsigned)pkBand, (unsigned)pkRead(0), (unsigned)pkRead(1), (unsigned)pkRead(2),
              (unsigned)(GBS::VDS_PK_Y_V_BYPS::read() ? 0 : 1), (unsigned)(GBS::VDS_PK_RAM_BYPS::read() ? 0 : 1));
 }

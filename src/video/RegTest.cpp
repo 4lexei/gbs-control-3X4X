@@ -16,9 +16,12 @@ struct RegTestEntry
     uint8_t max;
 };
 
-#define REGTEST(R, M) { []() -> uint8_t { return (uint8_t)GBS::R::read(); }, [](uint8_t v) { GBS::R::write(v); }, M }
+// (after v156c) template functions instead of lambdas: the table is in flash, so its addresses must be known when compiling
+template <class R> static uint8_t regRead() { return (uint8_t)R::read(); }
+template <class R> static void regWrite(uint8_t v) { R::write(v); }
+#define REGTEST(R, M) { &regRead<GBS::R>, &regWrite<GBS::R>, M }
 
-static const RegTestEntry regs[] = {
+static constexpr RegTestEntry regs[] PROGMEM = {
     // the motion adaptive deinterlacer (segment 2)
     REGTEST(MADPT_STILL_NOISE_EST_EN, 1),
     REGTEST(MADPT_MI_1BIT_BYPS, 1),
@@ -77,29 +80,39 @@ static const RegTestEntry regs[] = {
 };
 static const uint8_t REG_COUNT = sizeof(regs) / sizeof(regs[0]);
 
+// (after v156c) the table lives in flash: one row, copied out
+static RegTestEntry regAt(uint8_t i)
+{
+    RegTestEntry e;
+    memcpy_P(&e, &regs[i], sizeof(e));
+    return e;
+}
+
 static uint8_t sel = 0;
 static uint8_t before[REG_COUNT];
 static bool touched[REG_COUNT];
 
 static void logReg(const char *what, uint8_t i, uint8_t from, uint8_t to)
 {
-    SM_PRINTF("[3x4x-v155l] test %s: register %u %u -> %u (before the tests %u)\n", what, (unsigned)(i + 1), (unsigned)from,
+    SM_PRINTF("[3x4x-v156e] test %s: register %u %u -> %u (before the tests %u)\n", what, (unsigned)(i + 1), (unsigned)from,
                    (unsigned)to, (unsigned)(touched[i] ? before[i] : from));
 }
 
 void regTestNext()
 {
     sel = (uint8_t)((sel + 1) % REG_COUNT);
-    const uint8_t v = regs[sel].rd();
-    SM_PRINTF("[3x4x-v155l] test register %u of %u = %u (0..%u)\n", (unsigned)(sel + 1), (unsigned)REG_COUNT,
-                   (unsigned)v, (unsigned)regs[sel].max);
+    const RegTestEntry e = regAt(sel);
+    const uint8_t v = e.rd();
+    SM_PRINTF("[3x4x-v156e] test register %u of %u = %u (0..%u)\n", (unsigned)(sel + 1), (unsigned)REG_COUNT,
+                   (unsigned)v, (unsigned)e.max);
 }
 
 static void logSel()
 {
-    const uint8_t v = regs[sel].rd();
-    SM_PRINTF("[3x4x-v155l] test register %u of %u = %u (0..%u)\n", (unsigned)(sel + 1), (unsigned)REG_COUNT,
-                   (unsigned)v, (unsigned)regs[sel].max);
+    const RegTestEntry e = regAt(sel);
+    const uint8_t v = e.rd();
+    SM_PRINTF("[3x4x-v156e] test register %u of %u = %u (0..%u)\n", (unsigned)(sel + 1), (unsigned)REG_COUNT,
+                   (unsigned)v, (unsigned)e.max);
 }
 
 // (after v127c) the previous register, and a jump to the first one of each group (no clicking round the
@@ -120,7 +133,7 @@ void regTestGroup(uint8_t g)
 
 void regTestStep(int8_t dir)
 {
-    const RegTestEntry &r = regs[sel];
+    const RegTestEntry r = regAt(sel);
     const uint8_t v = r.rd();
     if (!touched[sel]) {
         before[sel] = v;
@@ -137,14 +150,15 @@ void regTestUndo()
     for (uint8_t i = 0; i < REG_COUNT; i++) {
         if (!touched[i])
             continue;
-        const uint8_t v = regs[i].rd();
-        regs[i].wr(before[i]);
-        logReg("undo", i, v, regs[i].rd());
+        const RegTestEntry e = regAt(i);
+        const uint8_t v = e.rd();
+        e.wr(before[i]);
+        logReg("undo", i, v, e.rd());
         touched[i] = false;
         count++;
     }
     if (!count)
-        SerialM.println(F("[3x4x-v155l] test undo: nothing was changed"));
+        SerialM.println(F("[3x4x-v156e] test undo: nothing was changed"));
 }
 
 void regTestForget()
@@ -157,24 +171,25 @@ void regTestReport(char *buf, size_t n)
     uint8_t count = 0;
     for (uint8_t i = 0; i < REG_COUNT; i++)
         count += touched[i] ? 1 : 0;
-    const uint8_t v = regs[sel].rd();
+    const RegTestEntry e = regAt(sel);
+    const uint8_t v = e.rd();
     // (after v148f) " vt=" is the deinterlacer's vertical filter strength (its own buttons), 0..15
     // (after v148h) " dp=" the other deinterlacer parameters with their own buttons: angular (1 = DEINT_00 0x00), Y motion offset
     // (the VIIR is only in the advanced scanlines block)
     // (after v151) " dp=" had three fields and only two values, so the third printed whatever was on the stack
-    snprintf(buf, n, " rt=%u:%u:%u:%u vt=%u dp=%u:%u", (unsigned)sel, (unsigned)v, (unsigned)(touched[sel] ? before[sel] : v), (unsigned)count,
+    snprintf_P(buf, n, PSTR(" rt=%u:%u:%u:%u vt=%u dp=%u:%u"), (unsigned)sel, (unsigned)v, (unsigned)(touched[sel] ? before[sel] : v), (unsigned)count,
              (unsigned)GBS::MADPT_VTAP2_COEFF::read(), (unsigned)(GBS::DEINT_00::read() == 0x00 ? 1 : 0),
              (unsigned)GBS::MADPT_Y_MI_OFFSET::read());
     // (after v148j) " sx=" the advanced scanline settings in use (bypass of the boost, gain, white level, chroma mixing, VIIR bypass,
     // VIIR coefficient) and a bitmask of the ones the user set
     const size_t used = strlen(buf);
     if (used < n)
-        snprintf(buf + used, n - used, " sx=%u:%u:%u:%u:%u:%u:%u", (unsigned)scanAdvValue(0), (unsigned)scanAdvValue(1), (unsigned)scanAdvValue(2),
+        snprintf_P(buf + used, n - used, PSTR(" sx=%u:%u:%u:%u:%u:%u:%u"), (unsigned)scanAdvValue(0), (unsigned)scanAdvValue(1), (unsigned)scanAdvValue(2),
                  (unsigned)scanAdvValue(3), (unsigned)scanAdvValue(4), (unsigned)scanAdvValue(5), (unsigned)uopt->scanAdvMask);
     // (after v148n) " ni=" 1st / 2nd scaler interpolation bypass (1 = bypassed)
     const size_t used3 = strlen(buf);
     if (used3 < n)
-        snprintf(buf + used3, n - used3, " ni=%u:%u", (unsigned)GBS::VDS_1ST_INT_BYPS::read(), (unsigned)GBS::VDS_2ND_INT_BYPS::read());
+        snprintf_P(buf + used3, n - used3, PSTR(" ni=%u:%u"), (unsigned)GBS::VDS_1ST_INT_BYPS::read(), (unsigned)GBS::VDS_2ND_INT_BYPS::read());
 }
 
 // (after v148f) own buttons for the deinterlacer's vertical filter strength (MADPT_VTAP2_COEFF, 0..15), for 480i / 576i.
@@ -187,7 +202,7 @@ void regTestVtap(int8_t dir)
     if (v > 15)
         v = 0;
     GBS::MADPT_VTAP2_COEFF::write((uint8_t)v);
-    SerialM.print(F("[3x4x-v155l] deinterlacer vertical filter strength: "));
+    SerialM.print(F("[3x4x-v156e] deinterlacer vertical filter strength: "));
     SerialM.println((int)v);
 }
 
@@ -197,8 +212,8 @@ void regTestAngular()
 {
     const bool on = GBS::DEINT_00::read() != 0x00;
     GBS::DEINT_00::write(on ? 0x00 : 0x19);
-    SerialM.println(on ? F("[3x4x-v155l] deinterlacer angular interpolation: ON (DEINT_00 0x00)")
-                       : F("[3x4x-v155l] deinterlacer angular interpolation: OFF (DEINT_00 0x19)"));
+    SerialM.println(on ? F("[3x4x-v156e] deinterlacer angular interpolation: ON (DEINT_00 0x00)")
+                       : F("[3x4x-v156e] deinterlacer angular interpolation: OFF (DEINT_00 0x19)"));
 }
 
 void regTestMiOffset(int8_t dir)
@@ -209,7 +224,7 @@ void regTestMiOffset(int8_t dir)
     if (v > 127)
         v = 0;
     GBS::MADPT_Y_MI_OFFSET::write((uint8_t)v);
-    SerialM.print(F("[3x4x-v155l] deinterlacer Y motion offset: "));
+    SerialM.print(F("[3x4x-v156e] deinterlacer Y motion offset: "));
     SerialM.println((int)v);
 }
 
@@ -400,20 +415,20 @@ void regTestPldyByps()
 {
     const uint8_t v = GBS::DIAG_BOB_PLDY_RAM_BYPS::read() ? 0 : 1;
     GBS::DIAG_BOB_PLDY_RAM_BYPS::write(v);
-    SerialM.print(F("[3x4x-v155l] scanline black (2_00_7 bypass): "));
+    SerialM.print(F("[3x4x-v156e] scanline black (2_00_7 bypass): "));
     SerialM.println(v);
 }
 
 void regTestVdsFieldReport(char *buf, size_t n)
 {
-    snprintf(buf, n, " vfa=%u vfd=%u vff=%u vpb=%u", (unsigned)GBS::VDS_FIELDAB_EN::read(),
+    snprintf_P(buf, n, PSTR(" vfa=%u vfd=%u vff=%u vpb=%u"), (unsigned)GBS::VDS_FIELDAB_EN::read(),
              (unsigned)GBS::VDS_DFIELD_EN::read(), (unsigned)GBS::VDS_FIELD_FLIP::read(),
              (unsigned)GBS::DIAG_BOB_PLDY_RAM_BYPS::read()); // (after v151) the black the scanlines mix against
 }
 
 void regTestMask1BitReport(char *buf, size_t n)
 {
-    snprintf(buf, n, " m1b=%u m1f=%u m1d=%u m1s=%u m1l=%u",
+    snprintf_P(buf, n, PSTR(" m1b=%u m1f=%u m1d=%u m1s=%u m1l=%u"),
              (unsigned)(GBS::MADPT_MI_1BIT_BYPS::read() ? 0 : 1), (unsigned)GBS::MADPT_MI_1BIT_FRAME2_EN::read(),
              (unsigned)GBS::MADPT_MI_1BIT_DLY::read(), (unsigned)GBS::MADPT_EN_NOUT_FOR_STILL::read(),
              (unsigned)GBS::MADPT_EN_NOUT_FOR_LESS_STILL::read());
@@ -421,7 +436,7 @@ void regTestMask1BitReport(char *buf, size_t n)
 
 void regTestDeintReport(char *buf, size_t n)
 {
-    snprintf(buf, n, " dtm=%u dtv=%u dtf=%u dt0=%u dto=%u",
+    snprintf_P(buf, n, PSTR(" dtm=%u dtv=%u dtf=%u dt0=%u dto=%u"),
              (unsigned)(GBS::MADPT_Y_MI_DET_BYPS::read() ? 0 : 1), (unsigned)GBS::MAPDT_VT_SEL_PRGV::read(),
              (unsigned)(GBS::RFF_ENABLE::read() ? 1 : 0), (unsigned)GBS::DEINT_00::read(),
              (unsigned)GBS::RFF_WFF_OFFSET::read()); // (after v150h) the offset between the two fields

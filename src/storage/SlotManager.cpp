@@ -20,7 +20,8 @@ void StrClear(char *str, uint16_t length)
 
 const uint8_t *loadPresetFromLittleFS(byte forVideoMode)
 {
-    static uint8_t preset[432];
+    // (after v156d) 432 bytes taken the first time a personal preset is loaded, not from the start: the caller reads them after the return
+    static uint8_t *preset = nullptr;
     String s = "";
     Ascii8 slot = 0;
     File f;
@@ -50,23 +51,23 @@ const uint8_t *loadPresetFromLittleFS(byte forVideoMode)
     SerialM.print(F(": "));
 
     if (forVideoMode == 1) {
-        f = LittleFS.open("/preset_ntsc." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_ntsc.")) + String((char)slot), "r");
     } else if (forVideoMode == 2) {
-        f = LittleFS.open("/preset_pal." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_pal.")) + String((char)slot), "r");
     } else if (forVideoMode == 3) {
-        f = LittleFS.open("/preset_ntsc_480p." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_ntsc_480p.")) + String((char)slot), "r");
     } else if (forVideoMode == 4) {
-        f = LittleFS.open("/preset_pal_576p." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_pal_576p.")) + String((char)slot), "r");
     } else if (forVideoMode == 5) {
-        f = LittleFS.open("/preset_ntsc_720p." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_ntsc_720p.")) + String((char)slot), "r");
     } else if (forVideoMode == 6) {
-        f = LittleFS.open("/preset_ntsc_1080p." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_ntsc_1080p.")) + String((char)slot), "r");
     } else if (forVideoMode == 8) {
-        f = LittleFS.open("/preset_medium_res." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_medium_res.")) + String((char)slot), "r");
     } else if (forVideoMode == 14) {
-        f = LittleFS.open("/preset_vga_upscale." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_vga_upscale.")) + String((char)slot), "r");
     } else if (forVideoMode == 0) {
-        f = LittleFS.open("/preset_unknown." + String((char)slot), "r");
+        f = LittleFS.open(String(F("/preset_unknown.")) + String((char)slot), "r");
     }
 
     if (!f) {
@@ -81,10 +82,17 @@ const uint8_t *loadPresetFromLittleFS(byte forVideoMode)
         f.close();
     }
 
+    if (preset == nullptr)
+        preset = (uint8_t *)calloc(432, 1);
+    if (preset == nullptr) {
+        SerialM.println(F("no memory for the preset"));
+        return (forVideoMode == 2 || forVideoMode == 4) ? pal_240p : ntsc_240p;
+    }
+
     char *tmp;
     uint16_t i = 0;
     tmp = strtok(&s[0], ",");
-    while (tmp) {
+    while (tmp && i < 432) { // a damaged file must not write past the end
         preset[i++] = (uint8_t)atoi(tmp);
         tmp = strtok(NULL, ",");
         yield(); // wifi stack
@@ -121,23 +129,23 @@ void savePresetToLittleFS()
     SerialM.println(String((char)slot));
 
     if (rto->videoStandardInput == 1) {
-        f = LittleFS.open("/preset_ntsc." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_ntsc.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 2) {
-        f = LittleFS.open("/preset_pal." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_pal.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 3) {
-        f = LittleFS.open("/preset_ntsc_480p." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_ntsc_480p.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 4) {
-        f = LittleFS.open("/preset_pal_576p." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_pal_576p.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 5) {
-        f = LittleFS.open("/preset_ntsc_720p." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_ntsc_720p.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 6) {
-        f = LittleFS.open("/preset_ntsc_1080p." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_ntsc_1080p.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 8) {
-        f = LittleFS.open("/preset_medium_res." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_medium_res.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 14) {
-        f = LittleFS.open("/preset_vga_upscale." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_vga_upscale.")) + String((char)slot), "w");
     } else if (rto->videoStandardInput == 0) {
-        f = LittleFS.open("/preset_unknown." + String((char)slot), "w");
+        f = LittleFS.open(String(F("/preset_unknown.")) + String((char)slot), "w");
     }
 
     if (!f) {

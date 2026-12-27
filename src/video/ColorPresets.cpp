@@ -201,7 +201,7 @@ void colorPresetSaveCurrent()
     const uint8_t s = activeSlot();
     captureCurrent(slots[s]);
     saveToFile();
-    SerialM.print(F("[3x4x-v155l] colour preset saved for "));
+    SerialM.print(F("[3x4x-v156e] colour preset saved for "));
     SerialM.println(slotName(s));
 }
 
@@ -288,7 +288,7 @@ void colorPresetApply()
     }
     if (p.fValid) // v107p
         applyFilters(p);
-    SerialM.print(F("[3x4x-v155l] colour preset applied for "));
+    SerialM.print(F("[3x4x-v156e] colour preset applied for "));
     SerialM.print(slotName(s));
     SerialM.print(F(" (white balance "));
     SerialM.print((int8_t)p.dR);
@@ -324,7 +324,7 @@ void colorPresetClear()
     resetHue(); // v74
     resetSaturationToPreset(); // (after v130b) and the U / V gains the preset loaded, not the ones of the saved profile
     resetImageFine();
-    SerialM.print(F("[3x4x-v155l] colour and filters back to the firmware's values for "));
+    SerialM.print(F("[3x4x-v156e] colour and filters back to the firmware's values for "));
     SerialM.print(slotName(s));
     SerialM.println(F(" (the saved profile is kept: load brings it back)"));
 }
@@ -339,7 +339,7 @@ void colorPresetExportActive()
     const uint8_t s = activeSlot();
     File f = LittleFS.open("/colorexp.txt", "w");
     if (!f) {
-        SerialM.println(F("[3x4x-v155l] colour export: could not open the file"));
+        SerialM.println(F("[3x4x-v156e] colour export: could not open the file"));
         return;
     }
     f.print(s);
@@ -354,7 +354,7 @@ void colorPresetExportActive()
     }
     f.write('\n');
     f.close();
-    SerialM.print(F("[3x4x-v155l] colour export ready for "));
+    SerialM.print(F("[3x4x-v156e] colour export ready for "));
     SerialM.println(slotName(s));
 }
 
@@ -364,7 +364,7 @@ void colorPresetExportAll()
 {
     File f = LittleFS.open("/colorexpall.txt", "w");
     if (!f) {
-        SerialM.println(F("[3x4x-v155l] colour export (all): could not open the file"));
+        SerialM.println(F("[3x4x-v156e] colour export (all): could not open the file"));
         return;
     }
     const char *hex = "0123456789ABCDEF";
@@ -383,7 +383,7 @@ void colorPresetExportAll()
         n++;
     }
     f.close();
-    SerialM.print(F("[3x4x-v155l] colour export (all) ready: "));
+    SerialM.print(F("[3x4x-v156e] colour export (all) ready: "));
     SerialM.print(n);
     SerialM.println(F(" consoles"));
 }
@@ -392,7 +392,7 @@ void colorPresetImportFile()
 {
     File f = LittleFS.open("/colorimp.txt", "r");
     if (!f) {
-        SerialM.println(F("[3x4x-v155l] colour import: no file"));
+        SerialM.println(F("[3x4x-v156e] colour import: no file"));
         return;
     }
     // (after v155h) one or more records, two lines each (the slot, then the record as hex): a single console or all of them.
@@ -422,17 +422,17 @@ void colorPresetImportFile()
         done++;
         if ((uint8_t)s == activeSlot())
             activeTouched = true;
-        SerialM.print(F("[3x4x-v155l] colour import for "));
+        SerialM.print(F("[3x4x-v156e] colour import for "));
         SerialM.println(slotName((uint8_t)s));
     }
     f.close();
     LittleFS.remove("/colorimp.txt");
     if (done == 0) {
-        SerialM.println(F("[3x4x-v155l] colour import: the file is not valid or holds no settings"));
+        SerialM.println(F("[3x4x-v156e] colour import: the file is not valid or holds no settings"));
         return;
     }
     saveToFile();
-    SerialM.print(F("[3x4x-v155l] colour import saved: "));
+    SerialM.print(F("[3x4x-v156e] colour import saved: "));
     SerialM.print(done);
     SerialM.print(F(" consoles, skipped "));
     SerialM.println(skipped);
@@ -442,7 +442,7 @@ void colorPresetImportFile()
 
 void colorPresetStatus()
 {
-    SerialM.print(F("[3x4x-v155l] colour presets:"));
+    SerialM.print(F("[3x4x-v156e] colour presets:"));
     bool any = false;
     for (uint8_t s = 0; s < COLOR_PRESET_SLOTS; s++) {
         if (slots[s].valid) {

@@ -113,10 +113,7 @@ void SerialMirror::addToBuffer(char c) {
     }
 }
 
-void SerialMirror::sendStatus(const char *text) {
-    if (ESP.getFreeHeap() < 10500) { // (after v111e) see flushToWebSocket()
-        return;
-    }
+const char *SerialMirror::sendStatus(const char *text) {
     // v92: 128 was enough for the old one-line status bar but not for the three-line one: the bar came to 129
     // characters and arrived cut off at "step 1/4 squ". The sender builds at most 260, so this has to hold that plus the
     // 0x1e marker and the terminator.
@@ -126,7 +123,9 @@ void SerialMirror::sendStatus(const char *text) {
     if (n >= sizeof(buf)) {
         n = sizeof(buf) - 1;
     }
-    webSocket.broadcastTXT((uint8_t *)buf, n);
+    if (ESP.getFreeHeap() >= 10500) // (after v111e) see flushToWebSocket()
+        webSocket.broadcastTXT((uint8_t *)buf, n);
+    return buf; // (after v156c) also when it was not sent: /status serves it over HTTP
 }
 
 size_t SerialMirror::write(const uint8_t *data, size_t size) {
