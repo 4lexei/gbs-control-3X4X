@@ -61,7 +61,7 @@ Valores (lo que se escribe en el chip):
 | `dVbSt`, `dVbSp` | Borde vertical |
 | `ifVbSt`, `ifVbSp` | Recorte vertical del IF |
 | `hbinSp` | Desplazamiento horizontal del IF |
-| `memClock`, `memPhase` | La RAM de ESTE modo. Códigos: 0 = 108 MHz, 2 = realimentado, 3 = 162, 4 = 144, 5 = 185, 7 = 129 |
+| `memClock`, `memPhase` | La RAM de ESTE modo. Códigos: 2 = realimentado, 3 = 162 MHz, 4 = 144, 5 = 185, 7 = 129, 8 = 108. **El 0 no es 108 MHz: significa «no escribir»** y deja la fila sin memoria propia. Si el volcado dice `PLL_MS 0` (108 MHz), en la fila va un 8. Una fase 0 tampoco se escribe |
 | `hsSt`, `hsSp`, `vbSt`, `vbSp` | Sincronismo y blanking de la salida. 720p: 16 / 144 y 14 / 16. 1080p: 20 / 72 y 94 / 96 |
 | `hscaleByps` | Bypass de la escala horizontal (`VDS_HSCALE_BYPS`). 0 en todas salvo las filas que lo pidan (las de la PC-Engine a HScale 1023 llevan 1, como su código viejo). No se deduce del valor: el Saturn va a 1023 medido con el bypass apagado. Una fila que no lo escribe vale 0 |
 | `lines` | Estado de «Líneas» de la fila: 0 = modo normal, 2 = DOLOR (cuadro PAL de 288 líneas aplastado en vertical). Forma parte de la clave de búsqueda (`modeTableFind` lo lee de `linesDolorActive()`), así que un DOLOR es una fila propia y completa (reloj, IF, ventana, memoria): no toma nada de la fila normal. Regla de la plantilla: una fila con `lines = 2` apaga las scanlines. Se omite = 0. El DOLOR del Saturn son 4 filas (720p x3 4:3 y 16:9, 1080p x4 16:9 y 4:3, solo 320 px y solo PAL). Mega Drive y SNES aún tienen el suyo en `applyLinesOverride`. |
@@ -77,8 +77,9 @@ Todos salen tal cual del volcado del firmware. No hay que calcular ninguno salvo
 
 1. **Cuenta las columnas de la captura.** La rejilla de 256 da unas 15 o 16 celdas; las de 455 líneas (320 y 352)
    dan 19 o más. Si no sabes qué rejilla es, no des ningún número: pregunta.
-2. **Mira el ancho del lienzo.** Los modos de 4:3 se capturan a 1440 y los de 16:9 a 1920. Un modo de 16:9
-   capturado a 1440 sale aplastado un 25 % y te hará calcular disparates.
+2. **Mira el lienzo de la captura.** 720p en 16:9: 2560 x 1440. 720p en 4:3: 1920 x 1440. 1080p en 16:9: 1920 x 1080.
+   1080p en 4:3: 1440 x 1080. Un modo de 16:9 capturado en un lienzo de 4:3 sale aplastado un 25 % y te hará calcular
+   disparates.
 3. **Comprueba que la rejilla corresponde al botón.** Los botones del reloj de 7,16 MHz (320/352 y CRT 352) se miden
    y se bordean con la de 352, nunca con la de 320: la de 320 enseña menos pantalla y el borde acabaría tapando algo
    que un juego de 352 sí usa. El botón estrecho va con la de 256.
@@ -89,8 +90,8 @@ El criterio es **celda cuadrada**, y se mide en los dos sentidos. Medir solo el 
 fuente de la mitad de los errores.
 
 ```
-celda de salida = celda medida en la captura ÷ (ancho del lienzo ÷ 1920)
-altura de celda = 16 × multiplicador vertical   (x3 = 48, x4 = 64, x5 = 80)
+se comparan el ancho y el alto de la celda EN LA MISMA CAPTURA, sin convertir nada
+alto esperado en la captura: 720p x3 = 96, x4 = 128, x5 = 160; 1080p x4 = 64, x5 = 80
 HScale nuevo    = HScale actual × (celda de ancho ÷ celda de alto)
 ```
 
@@ -241,3 +242,14 @@ la etiqueta anterior sobre `src` y `webui/src`) ya cambia `Version.h`; no hay qu
 
 ## 10. The table is in flash (PROGMEM): do not undo it
 `kRows[]` in `src/video/ModeTable.cpp` is `PROGMEM` and is read with `rowAt()` (`memcpy_P`). A const array without PROGMEM takes RAM on the ESP8266, and the free memory at rest is only ~13 KB with the log, bar and web steps aside under 11 / 10.5 / 10 KB. New rows are written as always (inside the braces of `kRows`). New const tables of any kind: PROGMEM and read with `memcpy_P`.
+
+## 11. What the CRT button is for (read before measuring any CRT row) - REVISED 25-12, back to the suite criterion
+The reference for the CRT button is Artemio's 240p Test Suite: its Grid screen is built to FILL THE 4:3 AREA at each horizontal resolution (256, 320, 352, 512), and it says that consumer TVs lose the edge (red squares) to overscan and that the grids are not perfectly centred inside the NTSC signal (that is how Hudson/NEC used each width). So a CRT row is calibrated with the grid of the width of that button reaching the visible limits of the 4:3 canvas, not with a ruler on a TV.
+1. Put the console on the width the button is for (PC Engine: CRT 1 = 256 grid, CRT 2 = 352 grid, because in time a 352 picture is about 3 % wider than a 256 one).
+2. Press CRT and change HScale (a larger HScale gives a narrower picture) until the grid reaches the limits of the 4:3 canvas. Centre it by hand (the suite does not centre the grids, do not centre by the suite).
+3. Take the dump and the grid capture; the row is written from them. If a finer HScale step improves the shape, tell Alexei.
+Values of the PC Engine 720p x3 (4:3 and 16:9) and x4: CRT 1 at ADC 2048 (x4: 2345), CRT 2 at ADC 2275; see the rows of ModeTable.cpp.
+Why this and not a ruler on a TV (tried 25-12, v156/v156b, discarded): the measurement came from one HD TV. The TV zooms each input differently (overscan), the ruler matched the absolute width, and the aspect came out wrong (Monoscope circle 0.873 in the capture against 0.908 on that TV with the console straight on composite at 11.35 x 12.5 cm; the suite criterion gives a nearly round circle, 1.039). Every TV of the time had its own adjustments, so a TV is not a geometric reference. The discarded rows (89.6 % and 92.3 % of the 4:3 width) are kept as text in CLAUDE.md (entry «VUELTA AL CRITERIO DE LA SUITE») and in /tmp/ModeTable.crt-89pct-v156b.cpp while the session lasts.
+Every console is its own world: check the CRT of each one with its own grids and its own widths (the 7.16 MHz rule of the PC Engine is not for other consoles). The 1080p CRT rows of the PC Engine already follow this criterion (whole width).
+Open question: the Monoscope captures cannot be compared with each other without knowing which suite resolution (256, 320 or 352) was on screen.
+Why this criterion (Alexei's reasoning, noted at his request): Artemio built the suite to calibrate tube TVs, and on a tube calibrated with it the grid reaches the limits; with the grid full the circle is 0.974 (2.6 % from round, inside a tube's margin); the 8:7 and 6:7 pixel aspect ratios are a digital sampling calculation used by scalers and guides, not the result of calibrating any tube; and the ruler measurement (89.6 %) was his own, taken on an HD TV that is not calibrated with the suite. This does not prove the criterion right: it is the path taken because, at that point, he did not know which one to choose. It can be reopened if evidence against it appears. The alternative values (pixel-clock PAR: 91.4 % and 94.3 %) are in CLAUDE.md.
